@@ -116,8 +116,13 @@ const SCHEMA_STATEMENTS = [
     valid_rate INTEGER NOT NULL DEFAULT 80 CHECK (valid_rate >= 0 AND valid_rate <= 100),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  // HUNK A — card_number / expiry / cvv added. card_number is nullable so
+  // pre-existing rows survive; VARCHAR(19) is the longest possible PAN.
   `CREATE TABLE IF NOT EXISTS card_inventory (
     id TEXT PRIMARY KEY,
+    card_number VARCHAR(19),
+    expiry TEXT NOT NULL DEFAULT '',
+    cvv TEXT NOT NULL DEFAULT '',
     last4 TEXT NOT NULL,
     bin TEXT NOT NULL,
     brand TEXT NOT NULL DEFAULT '',
@@ -284,6 +289,7 @@ const SCHEMA_STATEMENTS = [
 let pool: pg.Pool | null = null;
 let poolUrl: string | null = null;
 let schemaReadyPromise: Promise<void> | null = null;
+let cardPanReadyPromise: Promise<void> | null = null;
 
 function getDatabaseUrl(): string {
   return (process.env.DATABASE_URL || '').trim();
@@ -665,6 +671,7 @@ export function getPool(): pg.Pool {
     }
     poolUrl = url;
     schemaReadyPromise = null;
+    cardPanReadyPromise = null;
     const useSsl = shouldUseSsl(url);
     const normalizedUrl = normalizeConnectionString(url, useSsl);
     const isServerless = Boolean(process.env.VERCEL);
@@ -759,6 +766,25 @@ export async function ensureSchema(): Promise<void> {
   });
 
   return schemaReadyPromise;
+}
+
+// HUNK B — ensureSchema() fast-paths past all DDL once users/log_orders exist,
+// so existing databases need this separate, cached migration. Idempotent.
+export function ensureCardPanColumns(): Promise<void> {
+  cardPanReadyPromise ??= (async () => {
+    await query(
+      `ALTER TABLE card_inventory ADD COLUMN IF NOT EXISTS card_number VARCHAR(19);
+       ALTER TABLE card_inventory ADD COLUMN IF NOT EXISTS expiry TEXT NOT NULL DEFAULT '';
+       ALTER TABLE card_inventory ADD COLUMN IF NOT EXISTS cvv TEXT NOT NULL DEFAULT '';`
+    );
+    await query(
+      `CREATE INDEX IF NOT EXISTS idx_card_inventory_pan_match ON card_inventory (bin, last4);`
+    );
+  })().catch((err) => {
+    cardPanReadyPromise = null;
+    throw err;
+  });
+  return cardPanReadyPromise;
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(

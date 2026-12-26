@@ -104,8 +104,10 @@ export function BuyCardsPage({
           .filter(Boolean)
       );
       setFilters((prev) =>
-        prev.baseName && !activeBaseNames.has(prev.baseName.trim().toLowerCase())
-          ? { ...prev, baseName: '' }
+        prev.baseName &&
+        prev.baseName !== 'all' &&
+        !activeBaseNames.has(prev.baseName.trim().toLowerCase())
+          ? { ...prev, baseName: 'all' }
           : prev
       );
     } catch {
@@ -275,7 +277,7 @@ export function BuyCardsPage({
     executePurchase([card.id], card.pricePerCard);
 
   const selectedBaseLabel =
-    filters.baseName === 'all' ? 'All Bases' : filters.baseName;
+    !filters.baseName || filters.baseName === 'all' ? 'All Bases' : filters.baseName;
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-56px)] w-full flex-col justify-between px-4 py-6 sm:px-6 lg:px-7">

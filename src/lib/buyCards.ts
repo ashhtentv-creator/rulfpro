@@ -197,7 +197,11 @@ export function filterCardListings(
 
   return cards
     .filter((card) => {
-      if (filters.baseName !== 'all' && card.baseName !== filters.baseName) {
+      if (
+        filters.baseName &&
+        filters.baseName !== 'all' &&
+        card.baseName !== filters.baseName
+      ) {
         return false;
       }
       if (filters.country !== 'all' && card.country !== filters.country) {

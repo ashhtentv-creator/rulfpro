@@ -24,7 +24,7 @@ import {
   verifyPassword,
   type AuthedRequest,
 } from './auth';
-import { query, requireDbConfigured, withTransaction } from './db';
+import { classifyDatabaseError, query, requireDbConfigured, withTransaction } from './db';
 
 const authRouter = express.Router();
 
@@ -56,12 +56,11 @@ function mapAuthUserResponse(
 }
 
 function sendRouteError(res: Response, err: unknown, fallback: string): void {
-  const code = (err as { code?: string } | null)?.code;
-  if (code === 'DB_NOT_CONFIGURED') {
-    res.status(503).json({
-      code: 'DB_NOT_CONFIGURED',
-      error:
-        'Supabase database is not configured yet. Set DATABASE_URL in your environment variables.',
+  const classified = classifyDatabaseError(err);
+  if (classified) {
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
     });
     return;
   }

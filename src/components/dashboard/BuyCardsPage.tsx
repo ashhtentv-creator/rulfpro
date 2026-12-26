@@ -14,6 +14,7 @@ import {
   formatCurrency,
   type DashboardSectionId,
 } from '../../lib/dashboardNav';
+import { subscribeChannel } from '../../lib/apiClient';
 import { auth, loadAvailableCardListings, loadCardBases, purchaseCardListings } from '../../lib/firebase';
 import {
   BUY_CARD_COLUMNS,
@@ -80,6 +81,33 @@ export function BuyCardsPage({
       ]);
       setListings(rows);
       setBases(loadedBases);
+      const validIds = new Set(rows.map((r) => r.id));
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        let changed = false;
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) {
+            next.add(id);
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      const activeBaseNames = new Set(
+        [
+          ...loadedBases.map((b) => b.name),
+          ...rows.map((r) => r.baseName),
+        ]
+          .map((n) => n.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      setFilters((prev) =>
+        prev.baseName && !activeBaseNames.has(prev.baseName.trim().toLowerCase())
+          ? { ...prev, baseName: '' }
+          : prev
+      );
     } catch {
       setError('Unable to load available card listings right now.');
     } finally {
@@ -89,6 +117,9 @@ export function BuyCardsPage({
 
   useEffect(() => {
     void fetchListings();
+    return subscribeChannel('cards', () => {
+      void fetchListings();
+    });
   }, [fetchListings]);
 
   useEffect(() => {

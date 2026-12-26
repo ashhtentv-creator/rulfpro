@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { isDatabaseConfigured, query } from './db';
+import { classifyDatabaseError, isDatabaseConfigured, query } from './db';
 
 export const BOOTSTRAP_ADMIN_EMAILS = new Set([
   'itsmvsic@gmail.com',
@@ -101,8 +101,10 @@ export async function createSessionForUser(
     [tokenHash, userId, Boolean(rememberMe), expiresAt]
   );
 
-  // Best-effort cleanup of expired sessions
-  void query(`DELETE FROM sessions WHERE expires_at <= NOW()`).catch(() => undefined);
+  // Occasional best-effort cleanup so logins don't double pool pressure
+  if (Math.random() < 0.05) {
+    void query(`DELETE FROM sessions WHERE expires_at <= NOW()`).catch(() => undefined);
+  }
 
   return { token: rawToken, expiresAt };
 }
@@ -189,7 +191,11 @@ export async function requireAuth(
     next();
   } catch (err) {
     console.error('Auth verification error:', err);
-    res.status(503).json({ error: 'Unable to verify session right now.' });
+    const classified = classifyDatabaseError(err);
+    res.status(classified?.status ?? 503).json({
+      ...(classified ? { code: classified.code } : {}),
+      error: classified?.message ?? 'Unable to verify session right now.',
+    });
   }
 }
 
@@ -213,7 +219,11 @@ export async function requireAdmin(
     next();
   } catch (err) {
     console.error('Admin verification error:', err);
-    res.status(503).json({ error: 'Unable to verify admin privileges right now.' });
+    const classified = classifyDatabaseError(err);
+    res.status(classified?.status ?? 503).json({
+      ...(classified ? { code: classified.code } : {}),
+      error: classified?.message ?? 'Unable to verify admin privileges right now.',
+    });
   }
 }
 

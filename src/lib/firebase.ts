@@ -653,16 +653,29 @@ export async function adminLoadCardBases(): Promise<CardBase[]> {
 }
 
 export async function adminCreateCardBase(rawName: string): Promise<CardBase> {
-  return apiFetch<CardBase>('/api/admin/card-bases', {
+  const created = await apiFetch<CardBase>('/api/admin/card-bases', {
     method: 'POST',
     body: JSON.stringify({ name: rawName }),
   });
+  notifyChannel('cards');
+  return created;
 }
 
-export async function adminDeleteCardBase(baseId: string): Promise<void> {
-  await apiFetch(`/api/admin/card-bases/${encodeURIComponent(baseId)}`, {
+export async function adminDeleteCardBase(
+  baseId: string
+): Promise<{ deletedBaseName?: string; deletedCardsCount?: number }> {
+  const res = await apiFetch<{
+    ok: boolean;
+    deletedBaseName?: string;
+    deletedCardsCount?: number;
+  }>(`/api/admin/card-bases/${encodeURIComponent(baseId)}`, {
     method: 'DELETE',
   });
+  notifyChannel('cards');
+  return {
+    deletedBaseName: res.deletedBaseName,
+    deletedCardsCount: res.deletedCardsCount,
+  };
 }
 
 export async function adminLoadAllCardListings(): Promise<CardListing[]> {

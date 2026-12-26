@@ -32,7 +32,7 @@ let lastDatabaseConfigured: boolean | null = null;
 type SessionListener = (user: SessionUserCompat | null) => void;
 const sessionListeners = new Set<SessionListener>();
 
-type ChannelName = 'wallet' | 'announcements' | 'admin';
+type ChannelName = 'wallet' | 'announcements' | 'admin' | 'cards';
 const channelListeners = new Map<ChannelName, Set<() => void>>();
 
 export function getSessionToken(): string | null {

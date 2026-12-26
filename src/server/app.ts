@@ -258,7 +258,11 @@ async function lookupSingleBin(bin: string): Promise<NormalizedBinInfo | null> {
 const apiRouter = express.Router();
 
 apiRouter.get('/health', (_req, res) => {
-  res.json({ ok: true, databaseConfigured: isDatabaseConfigured() });
+  res.json({
+    ok: true,
+    databaseConfigured: isDatabaseConfigured(),
+    sessionSecretConfigured: Boolean((process.env.SESSION_SECRET || '').trim()),
+  });
 });
 
 apiRouter.use('/auth', authRouter);

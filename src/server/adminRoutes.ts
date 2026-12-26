@@ -882,20 +882,64 @@ adminRouter.put('/card-bases/:id', async (req, res) => {
     : 80;
   const refundable = req.body?.refundable !== false;
   try {
-    await query(
-      `UPDATE card_bases SET name = $1, refundable = $2, valid_rate = $3 WHERE id = $4`,
-      [check.normalizedName, refundable, validRate, id]
-    );
-    res.json({ id, name: check.normalizedName, refundable, validRate });
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query<{ id: string; name: string }>(
+        `SELECT id, name FROM card_bases WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
+      if (existing.rows.length === 0) {
+        return null;
+      }
+      const oldName = String(existing.rows[0].name);
+      await client.query(
+        `UPDATE card_bases SET name = $1, refundable = $2, valid_rate = $3 WHERE id = $4`,
+        [check.normalizedName, refundable, validRate, id]
+      );
+      await client.query(
+        `UPDATE card_inventory
+         SET base_name = $1, refundable = $2
+         WHERE LOWER(base_name) = LOWER($3) AND status = 'available'`,
+        [check.normalizedName, refundable, oldName]
+      );
+      return { id, name: check.normalizedName, refundable, validRate };
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Card base not found.' });
+      return;
+    }
+    res.json(updated);
   } catch (err) {
     sendErr(res, err, 'Unable to update card base.');
   }
 });
 
 adminRouter.delete('/card-bases/:id', async (req, res) => {
+  const id = String(req.params.id || '');
   try {
-    await query(`DELETE FROM card_bases WHERE id = $1`, [String(req.params.id || '')]);
-    res.json({ ok: true });
+    const outcome = await withTransaction(async (client) => {
+      const existing = await client.query<{ id: string; name: string }>(
+        `SELECT id, name FROM card_bases WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
+      if (existing.rows.length === 0) {
+        return null;
+      }
+      const baseName = String(existing.rows[0].name);
+      const delCards = await client.query(
+        `DELETE FROM card_inventory WHERE LOWER(base_name) = LOWER($1) AND status = 'available'`,
+        [baseName]
+      );
+      await client.query(`DELETE FROM card_bases WHERE id = $1`, [id]);
+      return {
+        deletedBaseName: baseName,
+        deletedCardsCount: delCards.rowCount ?? 0,
+      };
+    });
+    if (!outcome) {
+      res.status(404).json({ error: 'Card base not found.' });
+      return;
+    }
+    res.json({ ok: true, ...outcome });
   } catch (err) {
     sendErr(res, err, 'Unable to delete card base.');
   }

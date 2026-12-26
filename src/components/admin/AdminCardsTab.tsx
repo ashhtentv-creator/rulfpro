@@ -551,6 +551,14 @@ export function AdminCardsTab({
           b.id === base.id ? { ...b, refundable: nextRefundable } : b
         )
       );
+      onChange(
+        cards.map((c) =>
+          c.status === 'available' &&
+          c.baseName.toLowerCase() === base.name.toLowerCase()
+            ? { ...c, refundable: nextRefundable }
+            : c
+        )
+      );
     } catch (err) {
       setBaseError(
         err instanceof Error ? err.message : 'Unable to update refund policy.'
@@ -578,7 +586,16 @@ export function AdminCardsTab({
       onBasesChange(
         bases.map((b) => (b.id === base.id ? { ...b, name: trimmed } : b))
       );
+      onChange(
+        cards.map((c) =>
+          c.status === 'available' &&
+          c.baseName.toLowerCase() === base.name.toLowerCase()
+            ? { ...c, baseName: trimmed }
+            : c
+        )
+      );
       if (selectedBaseName === base.name) setSelectedBaseName(trimmed);
+      if (stockBaseFilter === base.name) setStockBaseFilter(trimmed);
       setRenamingId(null);
       setBaseSuccess(`Renamed base to "${trimmed}".`);
     } catch (err) {
@@ -591,10 +608,27 @@ export function AdminCardsTab({
   const handleDeleteBase = async (base: CardBase) => {
     setBusyBaseId(base.id);
     setBaseError(null);
+    setBaseSuccess(null);
     try {
-      await adminDeleteCardBase(base.id);
+      const result = await adminDeleteCardBase(base.id);
+      const removedCards = result.deletedCardsCount ?? 0;
       onBasesChange(bases.filter((b) => b.id !== base.id));
+      onChange(
+        cards.filter(
+          (c) =>
+            !(
+              c.status === 'available' &&
+              c.baseName.toLowerCase() === base.name.toLowerCase()
+            )
+        )
+      );
       if (selectedBaseName === base.name) setSelectedBaseName('');
+      if (stockBaseFilter === base.name) setStockBaseFilter('all');
+      setBaseSuccess(
+        removedCards > 0
+          ? `Deleted base "${base.name}" and removed ${removedCards} unsold card${removedCards === 1 ? '' : 's'} from the site.`
+          : `Deleted base "${base.name}".`
+      );
     } catch (err) {
       setBaseError(err instanceof Error ? err.message : 'Unable to delete base.');
     } finally {

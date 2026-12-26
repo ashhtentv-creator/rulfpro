@@ -312,6 +312,172 @@ function shouldUseSsl(connectionString: string): boolean {
   }
 }
 
+function normalizeConnectionString(rawUrl: string, useSsl: boolean): string {
+  if (!useSsl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    // In pg v8, sslmode=require in the URL overrides `ssl: { rejectUnauthorized: false }`
+    // and causes SELF_SIGNED_CERT_IN_CHAIN against Supabase poolers.
+    parsed.searchParams.delete('sslmode');
+    parsed.searchParams.delete('sslrootcert');
+    parsed.searchParams.delete('sslcert');
+    parsed.searchParams.delete('sslkey');
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+interface RawPgError {
+  code?: string;
+  message?: string;
+  cause?: RawPgError;
+}
+
+function unwrapPgError(err: unknown): { code: string; message: string } {
+  let current = err as RawPgError | null | undefined;
+  let code = '';
+  let message = '';
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (!code && typeof current.code === 'string' && current.code) {
+      code = current.code;
+    }
+    if (!message && typeof current.message === 'string' && current.message) {
+      message = current.message;
+    }
+    current = current.cause;
+  }
+  return { code, message };
+}
+
+function isTransientConnectionError(err: unknown): boolean {
+  const { code, message } = unwrapPgError(err);
+  if (
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EPIPE' ||
+    code === '57P01' ||
+    code === '57P02' ||
+    code === '57P03' ||
+    code === '53300' ||
+    code === '08006' ||
+    code === '08003' ||
+    code === '08001'
+  ) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('connection terminated') ||
+    lower.includes('timeout expired') ||
+    lower.includes('maxclientsinsessionmode') ||
+    lower.includes('max clients reached')
+  );
+}
+
+export function classifyDatabaseError(err: unknown): {
+  status: number;
+  code: string;
+  message: string;
+} | null {
+  const { code, message } = unwrapPgError(err);
+  const lower = message.toLowerCase();
+
+  if (code === 'DB_NOT_CONFIGURED') {
+    return {
+      status: 503,
+      code: 'DB_NOT_CONFIGURED',
+      message:
+        'Supabase database is not configured yet. Set DATABASE_URL in your environment variables.',
+    };
+  }
+  if (code === 'DB_CONFIG_INVALID') {
+    return {
+      status: 503,
+      code: 'DB_CONFIG_INVALID',
+      message:
+        'DATABASE_URL format is invalid. Check your Supabase connection string (URL-encode special characters in the password).',
+    };
+  }
+  if (
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    lower.includes('self-signed certificate')
+  ) {
+    return {
+      status: 503,
+      code: 'DB_SSL_ERROR',
+      message:
+        'Database SSL verification failed. Check DATABASE_URL (remove sslmode=verify-full) or set DATABASE_SSL=false for local databases.',
+    };
+  }
+  if (code === '28P01' || code === '28000' || lower.includes('password authentication failed')) {
+    return {
+      status: 503,
+      code: 'DB_AUTH_FAILED',
+      message:
+        'Database authentication failed. Check the password in DATABASE_URL (URL-encode special characters).',
+    };
+  }
+  if (
+    code === 'ENETUNREACH' ||
+    code === 'EHOSTUNREACH' ||
+    code === 'EADDRNOTAVAIL' ||
+    code === 'ENOTFOUND'
+  ) {
+    return {
+      status: 503,
+      code: 'DB_UNREACHABLE',
+      message:
+        'Database host is unreachable. On Vercel, use the Supabase Transaction Pooler URL (pooler.supabase.com:6543), not the direct IPv6 host.',
+    };
+  }
+  if (
+    code === '53300' ||
+    lower.includes('maxclientsinsessionmode') ||
+    lower.includes('max clients reached') ||
+    lower.includes('too many clients')
+  ) {
+    return {
+      status: 503,
+      code: 'DB_POOL_LIMIT',
+      message:
+        'Supabase connection limit reached. Switch DATABASE_URL to the Transaction Pooler URL (port 6543).',
+    };
+  }
+  if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || lower.includes('timeout expired')) {
+    return {
+      status: 503,
+      code: 'DB_TIMEOUT',
+      message:
+        'Unable to reach the Supabase database (connection timed out). Confirm the project is active and DATABASE_URL uses the pooler URI.',
+    };
+  }
+  if (code === '3D000') {
+    return {
+      status: 503,
+      code: 'DB_NOT_FOUND',
+      message: 'Configured PostgreSQL database does not exist. Check DATABASE_URL.',
+    };
+  }
+  if (code === '42P01') {
+    return {
+      status: 503,
+      code: 'DB_SCHEMA_MISSING',
+      message: 'Database tables are missing. Run supabase/schema.sql in Supabase SQL Editor.',
+    };
+  }
+  if (code === '42501') {
+    return {
+      status: 503,
+      code: 'DB_PERMISSION_DENIED',
+      message: 'Database user lacks permission for this operation. Check DATABASE_URL.',
+    };
+  }
+  return null;
+}
+
 export function getPool(): pg.Pool {
   const url = getDatabaseUrl();
   if (!isDatabaseConfigured()) {
@@ -329,13 +495,17 @@ export function getPool(): pg.Pool {
     }
     poolUrl = url;
     schemaReadyPromise = null;
+    const useSsl = shouldUseSsl(url);
+    const normalizedUrl = normalizeConnectionString(url, useSsl);
+    const isServerless = Boolean(process.env.VERCEL);
     try {
       pool = new Pool({
-        connectionString: url,
-        ssl: shouldUseSsl(url) ? { rejectUnauthorized: false } : undefined,
-        max: Number(process.env.DATABASE_POOL_MAX) || 10,
-        idleTimeoutMillis: 30_000,
-        connectionTimeoutMillis: 10_000,
+        connectionString: normalizedUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+        max: Number(process.env.DATABASE_POOL_MAX) || (isServerless ? 3 : 10),
+        idleTimeoutMillis: isServerless ? 5_000 : 30_000,
+        connectionTimeoutMillis: 15_000,
+        allowExitOnIdle: isServerless,
       });
     } catch (err) {
       pool = null;
@@ -370,11 +540,24 @@ export async function ensureSchema(): Promise<void> {
         await client.query(`SELECT 1 FROM users LIMIT 1`);
         await client.query(`SELECT 1 FROM log_orders LIMIT 1`);
         return;
-      } catch {
-        // One or more tables missing; run idempotent creation statements below
+      } catch (probeErr) {
+        const { code } = unwrapPgError(probeErr);
+        // Only run DDL when a table is actually missing (42P01); rethrow connectivity/auth errors
+        if (code && code !== '42P01') {
+          throw probeErr;
+        }
       }
       for (const stmt of SCHEMA_STATEMENTS) {
-        await client.query(stmt);
+        try {
+          await client.query(stmt);
+        } catch (ddlErr) {
+          const { code } = unwrapPgError(ddlErr);
+          // Concurrent cold-start instances running CREATE TABLE IF NOT EXISTS can race on pg_type
+          if (code === '42P07' || code === '23505') {
+            continue;
+          }
+          throw ddlErr;
+        }
       }
     } finally {
       client.release();
@@ -382,7 +565,16 @@ export async function ensureSchema(): Promise<void> {
   })().catch((err) => {
     schemaReadyPromise = null;
     console.error('Database schema initialization failed:', err);
-    throw new Error('Unable to initialize database schema.', { cause: err });
+    const classified = classifyDatabaseError(err);
+    const wrapped = new Error(
+      classified?.message ?? 'Unable to initialize database schema.',
+      { cause: err }
+    ) as Error & { code?: string; status?: number };
+    if (classified) {
+      wrapped.code = classified.code;
+      wrapped.status = classified.status;
+    }
+    throw wrapped;
   });
 
   return schemaReadyPromise;
@@ -396,8 +588,35 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   try {
     return await getPool().query<T>(text, params);
   } catch (err) {
+    if (isTransientConnectionError(err)) {
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        return await getPool().query<T>(text, params);
+      } catch (retryErr) {
+        console.error('Database query retry failed:', retryErr);
+        const classified = classifyDatabaseError(retryErr);
+        const wrapped = new Error(
+          classified?.message ?? 'Database operation failed.',
+          { cause: retryErr }
+        ) as Error & { code?: string; status?: number };
+        if (classified) {
+          wrapped.code = classified.code;
+          wrapped.status = classified.status;
+        }
+        throw wrapped;
+      }
+    }
     console.error('Database query failed:', err);
-    throw new Error('Database operation failed.', { cause: err });
+    const classified = classifyDatabaseError(err);
+    const wrapped = new Error(
+      classified?.message ?? 'Database operation failed.',
+      { cause: err }
+    ) as Error & { code?: string; status?: number };
+    if (classified) {
+      wrapped.code = classified.code;
+      wrapped.status = classified.status;
+    }
+    throw wrapped;
   }
 }
 

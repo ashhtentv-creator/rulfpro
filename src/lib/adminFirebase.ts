@@ -12,14 +12,19 @@ export async function adminUpdateCardBase(payload: {
   refundable: boolean;
   validRate: number;
 }): Promise<Partial<CardBase> & { id: string; name: string }> {
-  return apiFetch(`/api/admin/card-bases/${encodeURIComponent(payload.baseId)}`, {
-    method: 'PUT',
-    body: JSON.stringify({
-      name: payload.name,
-      refundable: payload.refundable,
-      validRate: payload.validRate,
-    }),
-  });
+  const res = await apiFetch<Partial<CardBase> & { id: string; name: string }>(
+    `/api/admin/card-bases/${encodeURIComponent(payload.baseId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: payload.name,
+        refundable: payload.refundable,
+        validRate: payload.validRate,
+      }),
+    }
+  );
+  notifyChannel('cards');
+  return res;
 }
 
 export async function adminLoadCardBasesWithMeta(): Promise<CardBase[]> {

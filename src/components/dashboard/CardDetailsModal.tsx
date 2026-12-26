@@ -1,6 +1,11 @@
-import { useEffect } from 'react';
-import { X, ShoppingCart } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, ShoppingCart, Copy, Check, AlertTriangle } from 'lucide-react';
 import { formatCurrency } from '../../lib/dashboardNav';
+import {
+  cardCodeLabel,
+  cardCodeNeedsRepaste,
+  cardCodeCopyValue,
+} from '../../lib/buyCards';
 import type { CardListing } from '../../lib/buyCards';
 
 interface CardDetailsModalProps {
@@ -14,6 +19,12 @@ export function CardDetailsModal({
   onClose,
   onBuyCard,
 }: CardDetailsModalProps) {
+  const [copied, setCopied] = useState(false);
+
+  const codeLabel = cardCodeLabel(card);
+  const codeValue = cardCodeCopyValue(card);
+  const needsRepaste = cardCodeNeedsRepaste(card);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -23,6 +34,26 @@ export function CardDetailsModal({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [card.id]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const handleCopyCode = async () => {
+    if (!codeValue) return;
+    try {
+      await navigator.clipboard.writeText(codeValue);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <div
@@ -64,6 +95,52 @@ export function CardDetailsModal({
         {/* Scrollable Content */}
         <div className="rulf-scrollbar flex-1 overflow-y-auto px-6 py-5">
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4 dark:border-zinc-800 dark:bg-[#16161b]">
+            {/* Card number */}
+            <div className="col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                  Card Number:
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  disabled={!codeValue}
+                  aria-label={copied ? 'Card number copied' : 'Copy card number'}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11.5px] font-semibold text-zinc-600 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-[#1c1c21] dark:text-zinc-300 dark:hover:bg-[#25252b]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <p
+                className={`mt-0.5 select-all break-all font-mono text-[14px] font-semibold tracking-wide ${
+                  needsRepaste
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-zinc-900 dark:text-zinc-100'
+                }`}
+              >
+                {codeLabel}
+              </p>
+              {needsRepaste && (
+                <p className="mt-1 flex items-start gap-1.5 text-[11.5px] text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Only the last 4 digits were stored. The hidden middle digits are
+                    not recoverable from this row.
+                  </span>
+                </p>
+              )}
+            </div>
+
             <div className="col-span-2">
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                 BIN:

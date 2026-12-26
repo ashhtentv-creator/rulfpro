@@ -1,4 +1,5 @@
 export type BuyCardColumnId =
+  | 'code'
   | 'bin'
   | 'brand'
   | 'type'
@@ -19,6 +20,7 @@ export interface BuyCardColumnDefinition {
 }
 
 export const BUY_CARD_COLUMNS: BuyCardColumnDefinition[] = [
+  { id: 'code', menuLabel: 'Card', headerLabel: 'Card' },
   { id: 'bin', menuLabel: 'BIN', headerLabel: 'BIN' },
   { id: 'brand', menuLabel: 'Brand', headerLabel: 'Brand' },
   { id: 'type', menuLabel: 'Type', headerLabel: 'Type' },
@@ -34,6 +36,7 @@ export const BUY_CARD_COLUMNS: BuyCardColumnDefinition[] = [
 ];
 
 export const DEFAULT_BUY_CARD_COLUMNS: Record<BuyCardColumnId, boolean> = {
+  code: true,
   bin: true,
   brand: true,
   type: true,
@@ -89,6 +92,15 @@ export const DEFAULT_BUY_CARD_FILTERS: BuyCardFilters = {
 
 export interface CardListing {
   id: string;
+  /**
+   * Full card code / PAN when known. Absent on rows stored before codes were
+   * retained, and partial (mask glyphs, no separators) when the source was masked.
+   */
+  code?: string;
+  /** Render-ready card code, grouped for readability. Absent when unknown. */
+  codeDisplay?: string;
+  /** False when `code` still contains mask glyphs and needs a repaste. */
+  codeComplete?: boolean;
   last4: string;
   bin: string;
   brand: string;
@@ -130,6 +142,32 @@ export interface CardFacetOptions {
   states: string[];
   brands: string[];
   banks: string[];
+}
+
+/** Groups a long numeric PAN in fours; anything else is returned untouched. */
+function groupCode(code: string): string {
+  if (/^\d{15,19}$/.test(code)) return code.replace(/(\d{4})(?=\d)/g, '$1 ');
+  return code;
+}
+
+/**
+ * Card cell text: the display code where present, the raw code regrouped,
+ * otherwise a last-4 stub. Never fabricates the hidden middle digits.
+ */
+export function cardCodeLabel(card: CardListing): string {
+  if (card.codeDisplay) return card.codeDisplay;
+  if (card.code) return groupCode(card.code);
+  return card.last4 ? `••••${card.last4}` : '—';
+}
+
+/** True when the stored code is masked (or absent) and needs a repaste. */
+export function cardCodeNeedsRepaste(card: CardListing): boolean {
+  return card.codeComplete === false || !card.code;
+}
+
+/** Raw value for the clipboard: full code, falling back to the stub. */
+export function cardCodeCopyValue(card: CardListing): string {
+  return card.code ?? card.last4 ?? '';
 }
 
 function matchesTriState(value: boolean, filter: TriStateFilter): boolean {
@@ -189,6 +227,7 @@ export function filterCardListings(
   filters: BuyCardFilters
 ): CardListing[] {
   const search = filters.search.trim().toLowerCase();
+  const searchCompact = search.replace(/[\s-]/g, '');
   const zipFilter = filters.zip.trim().toLowerCase();
   const binTokens = filters.binQuery
     .split(',')
@@ -241,7 +280,11 @@ export function filterCardListings(
       if (!matchesTriState(card.hasUserAgent, filters.userAgent)) return false;
 
       if (search) {
+        const code = card.code ?? '';
         const haystack = [
+          code,
+          card.codeDisplay ?? '',
+          code.replace(/[\s-]/g, ''),
           card.last4,
           card.bin,
           card.brand,
@@ -256,7 +299,12 @@ export function filterCardListings(
         ]
           .join(' ')
           .toLowerCase();
-        if (!haystack.includes(search)) {
+        // Match either the literal query or its separator-free form, so a pasted
+        // grouped card matches the stored unformatted code.
+        if (
+          !haystack.includes(search) &&
+          !(searchCompact && haystack.replace(/[\s-]/g, '').includes(searchCompact))
+        ) {
           return false;
         }
       }

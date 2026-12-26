@@ -14,10 +14,14 @@ export interface CardParseDefaults {
 
 export interface ParsedCardDraft {
   rowIndex: number;
-  /** Original source line, unmasked. */
+  /** Raw Data view: source line with the full card code inlined. Falls back to `sourceLine` when the code is masked. */
   rawLine: string;
+  /** Pristine original paste, never rewritten. */
+  sourceLine: string;
   /** Full gift card code or PAN, normalized (no spaces/dashes). Empty if only masked digits were present. */
   code: string;
+  /** The token the code was read from, kept for re-rendering the display line. */
+  codeToken: string;
   /** True when the source token was partly or fully masked, so `code` is not usable as-is. */
   codeMasked: boolean;
   /** True when `code` contains no mask characters and is safe to submit. */
@@ -464,6 +468,8 @@ function splitTokens(rawLine: string): string[] {
 const KEY_WITHOUT_VALUE = /^[A-Za-z][A-Za-z0-9_-]*\s*[:=]$/;
 const SHORT_DIGIT_GROUP = /^\d{3,5}$/;
 const PLAIN_VALUE_TOKEN = /^[A-Za-z0-9*•#xX._-]+$/;
+const MASK_GROUP = /^[xX*•#_-]{2,}$/;
+const MASK_OR_DIGIT_GROUP = /^(?:[xX*•#_-]{2,}|\d{2,6})$/;
 
 /**
  * Re-assembles tokens before classification so that codes split across
@@ -472,6 +478,8 @@ const PLAIN_VALUE_TOKEN = /^[A-Za-z0-9*•#xX._-]+$/;
  *  - `CODE:` (key with the value lost to tokenization) absorbs the following value tokens.
  *  - A run of 3+ short digit groups (e.g. `4111 1111 1111 1111`, `1234 5678 9012 3456`)
  *    is joined into a single digit run.
+ *  - A whitespace-separated masked run (e.g. `•••• •••• •••• 1538`) is joined so the
+ *    trailing digits are not lost as a loose token.
  */
 function normalizeTokens(tokens: string[]): string[] {
   const merged: string[] = [];
@@ -492,6 +500,23 @@ function normalizeTokens(tokens: string[]): string[] {
       if (parts.length > 0) {
         merged.push(`${token} ${parts.join(' ')}`.replace(/\s+/g, ' ').trim());
         i = j - 1;
+        continue;
+      }
+    }
+
+    if (MASK_GROUP.test(token)) {
+      const run = [token];
+      let j = i + 1;
+      while (j < tokens.length && run.length < 6) {
+        const next = tokens[j] ?? '';
+        if (!MASK_OR_DIGIT_GROUP.test(next)) break;
+        run.push(next);
+        if (/^\d{2,6}$/.test(next)) break;
+        j += 1;
+      }
+      if (run.length >= 2 && /\d/.test(run.join(''))) {
+        merged.push(run.join(' '));
+        i = j;
         continue;
       }
     }
@@ -552,7 +577,7 @@ function tryParseGiftCardCodeToken(token: string): {
   }
 
   // Masked placeholder ending in 4 digits (e.g. XXXX-XXXX-XXXX-1234, ****9876, •••• 4321)
-  const maskedTail = cleaned.match(/^(?:[xX*•#_]+[\s\-]*)+(\d{2,4})$/);
+  const maskedTail = cleaned.match(/^(?:[xX*•#_-]+[\s\-]*)+(\d{2,4})$/);
   if (maskedTail) {
     return {
       code: '',
@@ -564,7 +589,7 @@ function tryParseGiftCardCodeToken(token: string): {
   }
 
   // Pure mask with no digits at all
-  if (/^(?:[xX*•#_]+[\s\-]*)+$/.test(cleaned)) {
+  if (/^(?:[xX*•#_-]+[\s\-]*)+$/.test(cleaned)) {
     return { code: '', bin: '', last4: '', masked: true, rank: 1 };
   }
 
@@ -711,6 +736,24 @@ function isCodeComplete(code: string): boolean {
   return code.length > 0 && !MASK_CHARS.test(code);
 }
 
+/** Groups long numeric codes for readability; everything else is returned as-is. */
+function formatCodeForDisplay(code: string): string {
+  if (/^\d{15,19}$/.test(code)) return code.replace(/(\d{4})(?=\d)/g, '$1 ');
+  return code;
+}
+
+/**
+ * Raw Data line: the source line with the code token replaced by the full number.
+ * Masked or missing codes keep the source line untouched.
+ */
+function buildDisplayLine(sourceLine: string, codeToken: string, code: string): string {
+  const trimmed = sourceLine.trim();
+  if (!codeToken || !isCodeComplete(code)) return trimmed;
+  const display = formatCodeForDisplay(code);
+  if (!trimmed.includes(codeToken)) return trimmed;
+  return trimmed.replace(codeToken, display);
+}
+
 function tryDetectHeaderMapping(tokens: string[]): HeaderField[] | null {
   if (tokens.length < 3) return null;
   if (tokens.some((t) => /\d{4,}/.test(t))) return null;
@@ -789,7 +832,8 @@ function finalizeGiftCardDraft(
   rowIndex: number,
   defaults: CardParseDefaults,
   fields: {
-    rawLine: string;
+    sourceLine: string;
+    codeToken: string;
     code: string;
     codeMasked: boolean;
     last4: string;
@@ -933,10 +977,14 @@ function finalizeGiftCardDraft(
     country,
   });
 
+  const sourceLine = fields.sourceLine.trim();
+
   return {
     rowIndex,
-    rawLine: fields.rawLine.trim(),
+    rawLine: buildDisplayLine(sourceLine, fields.codeToken, code),
+    sourceLine,
     code,
+    codeToken: fields.codeToken.trim(),
     codeMasked: fields.codeMasked && !codeComplete,
     codeComplete,
     maskedLine,
@@ -976,9 +1024,10 @@ function parseLineWithHeaders(
   headers: HeaderField[],
   rowIndex: number,
   defaults: CardParseDefaults,
-  rawLine: string
+  sourceLine: string
 ): ParsedCardDraft {
   let code = '';
+  let codeToken = '';
   let codeMasked = false;
   let codeRank = 0;
   let last4 = '';
@@ -1007,6 +1056,7 @@ function parseLineWithHeaders(
     if (parsed.rank > codeRank) {
       codeRank = parsed.rank;
       if (parsed.code) code = parsed.code;
+      codeToken = val;
       codeMasked = parsed.masked;
       if (parsed.bin) bin = parsed.bin;
     }
@@ -1108,7 +1158,8 @@ function parseLineWithHeaders(
   }
 
   return finalizeGiftCardDraft(rowIndex, defaults, {
-    rawLine,
+    sourceLine,
+    codeToken,
     code,
     codeMasked,
     last4,
@@ -1141,6 +1192,7 @@ export function parseCardLine(
   const tokens = normalizeTokens(splitTokens(rawLine));
 
   let code = '';
+  let codeToken = '';
   let codeMasked = false;
   let codeRank = 0;
   let last4 = '';
@@ -1180,6 +1232,7 @@ export function parseCardLine(
     if (parsed.rank > codeRank) {
       codeRank = parsed.rank;
       if (parsed.code) code = parsed.code;
+      codeToken = val;
       codeMasked = parsed.masked;
     }
     if (parsed.last4) last4 = parsed.last4;
@@ -1440,7 +1493,8 @@ export function parseCardLine(
   }
 
   return finalizeGiftCardDraft(rowIndex, defaults, {
-    rawLine,
+    sourceLine: rawLine,
+    codeToken,
     code,
     codeMasked,
     last4,
@@ -1497,6 +1551,7 @@ export function revalidateParsedCardDraft(
 
   return {
     ...draft,
+    rawLine: buildDisplayLine(draft.sourceLine, draft.codeToken, code),
     code,
     codeComplete,
     codeMasked: draft.codeMasked && !codeComplete,

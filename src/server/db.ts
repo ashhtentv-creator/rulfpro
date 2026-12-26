@@ -332,37 +332,59 @@ interface RawPgError {
   code?: string;
   message?: string;
   cause?: RawPgError;
+  errors?: RawPgError[];
 }
 
-function unwrapPgError(err: unknown): { code: string; message: string } {
-  let current = err as RawPgError | null | undefined;
-  let code = '';
-  let message = '';
-  for (let depth = 0; depth < 4 && current; depth += 1) {
-    if (!code && typeof current.code === 'string' && current.code) {
-      code = current.code;
+function unwrapPgError(err: unknown): { code: string; message: string; rawCodes: string[] } {
+  const queue: (RawPgError | null | undefined)[] = [err as RawPgError | null | undefined];
+  const visited = new Set<object>();
+  const rawCodes: string[] = [];
+  const messages: string[] = [];
+
+  while (queue.length > 0 && visited.size < 16) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object') continue;
+    if (visited.has(current)) continue;
+    visited.add(current);
+
+    if (typeof current.code === 'string' && current.code && !rawCodes.includes(current.code)) {
+      rawCodes.push(current.code);
     }
-    if (!message && typeof current.message === 'string' && current.message) {
-      message = current.message;
+    if (typeof current.message === 'string' && current.message.trim()) {
+      messages.push(current.message.trim());
     }
-    current = current.cause;
+    if (current.cause) {
+      queue.push(current.cause);
+    }
+    if (Array.isArray(current.errors)) {
+      for (const child of current.errors) {
+        queue.push(child);
+      }
+    }
   }
-  return { code, message };
+
+  return {
+    code: rawCodes[0] || '',
+    message: messages.join(' | '),
+    rawCodes,
+  };
 }
 
 function isTransientConnectionError(err: unknown): boolean {
-  const { code, message } = unwrapPgError(err);
+  const { rawCodes, message } = unwrapPgError(err);
   if (
-    code === 'ECONNRESET' ||
-    code === 'ETIMEDOUT' ||
-    code === 'EPIPE' ||
-    code === '57P01' ||
-    code === '57P02' ||
-    code === '57P03' ||
-    code === '53300' ||
-    code === '08006' ||
-    code === '08003' ||
-    code === '08001'
+    rawCodes.some((code) =>
+      code === 'ECONNRESET' ||
+      code === 'ETIMEDOUT' ||
+      code === 'EPIPE' ||
+      code === '57P01' ||
+      code === '57P02' ||
+      code === '57P03' ||
+      code === '53300' ||
+      code === '08006' ||
+      code === '08003' ||
+      code === '08001'
+    )
   ) {
     return true;
   }
@@ -380,10 +402,11 @@ export function classifyDatabaseError(err: unknown): {
   code: string;
   message: string;
 } | null {
-  const { code, message } = unwrapPgError(err);
+  const { rawCodes, message } = unwrapPgError(err);
   const lower = message.toLowerCase();
+  const hasCode = (target: string) => rawCodes.includes(target);
 
-  if (code === 'DB_NOT_CONFIGURED') {
+  if (hasCode('DB_NOT_CONFIGURED')) {
     return {
       status: 503,
       code: 'DB_NOT_CONFIGURED',
@@ -391,7 +414,7 @@ export function classifyDatabaseError(err: unknown): {
         'Supabase database is not configured yet. Set DATABASE_URL in your environment variables.',
     };
   }
-  if (code === 'DB_CONFIG_INVALID') {
+  if (hasCode('DB_CONFIG_INVALID')) {
     return {
       status: 503,
       code: 'DB_CONFIG_INVALID',
@@ -400,10 +423,33 @@ export function classifyDatabaseError(err: unknown): {
     };
   }
   if (
-    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    lower.includes('self-signed certificate')
+    hasCode('XX000') &&
+    (lower.includes('tenant or user not found') || lower.includes('no such user'))
+  ) {
+    return {
+      status: 503,
+      code: 'DB_TENANT_NOT_FOUND',
+      message:
+        'Supabase pooler rejected the project user. Copy the exact Transaction Pooler URI from Supabase (username must be postgres.<project-ref>).',
+    };
+  }
+  if (lower.includes('tenant or user not found')) {
+    return {
+      status: 503,
+      code: 'DB_TENANT_NOT_FOUND',
+      message:
+        'Supabase pooler rejected the project user. Copy the exact Transaction Pooler URI from Supabase (username must be postgres.<project-ref>).',
+    };
+  }
+  if (
+    hasCode('SELF_SIGNED_CERT_IN_CHAIN') ||
+    hasCode('DEPTH_ZERO_SELF_SIGNED_CERT') ||
+    hasCode('UNABLE_TO_VERIFY_LEAF_SIGNATURE') ||
+    hasCode('UNABLE_TO_GET_ISSUER_CERT_LOCALLY') ||
+    hasCode('ERR_TLS_CERT_ALTNAME_INVALID') ||
+    hasCode('CERT_HAS_EXPIRED') ||
+    lower.includes('self-signed certificate') ||
+    lower.includes('does not support ssl')
   ) {
     return {
       status: 503,
@@ -412,7 +458,15 @@ export function classifyDatabaseError(err: unknown): {
         'Database SSL verification failed. Check DATABASE_URL (remove sslmode=verify-full) or set DATABASE_SSL=false for local databases.',
     };
   }
-  if (code === '28P01' || code === '28000' || lower.includes('password authentication failed')) {
+  if (
+    hasCode('28P01') ||
+    hasCode('28000') ||
+    hasCode('08P01') ||
+    lower.includes('password authentication failed') ||
+    lower.includes('client password must be a string') ||
+    lower.includes('sasl') ||
+    lower.includes('no pg_hba.conf entry')
+  ) {
     return {
       status: 503,
       code: 'DB_AUTH_FAILED',
@@ -421,20 +475,22 @@ export function classifyDatabaseError(err: unknown): {
     };
   }
   if (
-    code === 'ENETUNREACH' ||
-    code === 'EHOSTUNREACH' ||
-    code === 'EADDRNOTAVAIL' ||
-    code === 'ENOTFOUND'
+    hasCode('ENETUNREACH') ||
+    hasCode('EHOSTUNREACH') ||
+    hasCode('EADDRNOTAVAIL') ||
+    hasCode('ENOTFOUND') ||
+    hasCode('EAI_AGAIN') ||
+    lower.includes('getaddrinfo')
   ) {
     return {
       status: 503,
       code: 'DB_UNREACHABLE',
       message:
-        'Database host is unreachable. On Vercel, use the Supabase Transaction Pooler URL (pooler.supabase.com:6543), not the direct IPv6 host.',
+        'Database host is unreachable. Use the Supabase Transaction Pooler URL (pooler.supabase.com:6543), not the direct IPv6 host.',
     };
   }
   if (
-    code === '53300' ||
+    hasCode('53300') ||
     lower.includes('maxclientsinsessionmode') ||
     lower.includes('max clients reached') ||
     lower.includes('too many clients')
@@ -446,7 +502,12 @@ export function classifyDatabaseError(err: unknown): {
         'Supabase connection limit reached. Switch DATABASE_URL to the Transaction Pooler URL (port 6543).',
     };
   }
-  if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || lower.includes('timeout expired')) {
+  if (
+    hasCode('ECONNREFUSED') ||
+    hasCode('ETIMEDOUT') ||
+    lower.includes('timeout expired') ||
+    lower.includes('connection timeout')
+  ) {
     return {
       status: 503,
       code: 'DB_TIMEOUT',
@@ -454,28 +515,97 @@ export function classifyDatabaseError(err: unknown): {
         'Unable to reach the Supabase database (connection timed out). Confirm the project is active and DATABASE_URL uses the pooler URI.',
     };
   }
-  if (code === '3D000') {
+  if (
+    hasCode('ECONNRESET') ||
+    hasCode('EPIPE') ||
+    hasCode('08001') ||
+    hasCode('08003') ||
+    hasCode('08006') ||
+    hasCode('57P01') ||
+    hasCode('57P02') ||
+    hasCode('57P03') ||
+    lower.includes('connection terminated')
+  ) {
+    return {
+      status: 503,
+      code: 'DB_CONNECTION_LOST',
+      message:
+        'Database connection was dropped by Supabase. Confirm the project is active and switch DATABASE_URL to the Transaction Pooler URL (port 6543).',
+    };
+  }
+  if (hasCode('3D000')) {
     return {
       status: 503,
       code: 'DB_NOT_FOUND',
       message: 'Configured PostgreSQL database does not exist. Check DATABASE_URL.',
     };
   }
-  if (code === '42P01') {
+  if (hasCode('42P01')) {
     return {
       status: 503,
       code: 'DB_SCHEMA_MISSING',
       message: 'Database tables are missing. Run supabase/schema.sql in Supabase SQL Editor.',
     };
   }
-  if (code === '42501') {
+  if (hasCode('42703') || hasCode('42883') || hasCode('42704')) {
+    return {
+      status: 503,
+      code: 'DB_SCHEMA_OUTDATED',
+      message: 'Database schema is out of date. Re-run supabase/schema.sql in Supabase SQL Editor.',
+    };
+  }
+  if (hasCode('42501')) {
     return {
       status: 503,
       code: 'DB_PERMISSION_DENIED',
       message: 'Database user lacks permission for this operation. Check DATABASE_URL.',
     };
   }
+  if (hasCode('XX000')) {
+    return {
+      status: 503,
+      code: 'DB_SERVER_ERROR',
+      message:
+        'Supabase returned a database configuration error. Verify your DATABASE_URL Transaction Pooler URI and project status.',
+    };
+  }
   return null;
+}
+
+export async function probeDatabase(): Promise<{
+  reachable: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+  pgCode?: string;
+}> {
+  if (!isDatabaseConfigured()) {
+    return {
+      reachable: false,
+      errorCode: 'DB_NOT_CONFIGURED',
+      errorMessage:
+        'Supabase database is not configured yet. Set DATABASE_URL in your environment variables.',
+    };
+  }
+  try {
+    await query('SELECT 1 FROM users LIMIT 1');
+    return { reachable: true };
+  } catch (err) {
+    const classified = classifyDatabaseError(err);
+    if (classified) {
+      return {
+        reachable: false,
+        errorCode: classified.code,
+        errorMessage: classified.message,
+      };
+    }
+    const { code } = unwrapPgError(err);
+    const safeCode = /^[A-Za-z0-9_]{2,32}$/.test(code) ? code : undefined;
+    return {
+      reachable: false,
+      errorCode: 'DB_UNKNOWN_ERROR',
+      ...(safeCode ? { pgCode: safeCode } : {}),
+    };
+  }
 }
 
 export function getPool(): pg.Pool {
@@ -505,6 +635,8 @@ export function getPool(): pg.Pool {
         max: Number(process.env.DATABASE_POOL_MAX) || (isServerless ? 3 : 10),
         idleTimeoutMillis: isServerless ? 5_000 : 30_000,
         connectionTimeoutMillis: 15_000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
         allowExitOnIdle: isServerless,
       });
     } catch (err) {
@@ -533,7 +665,16 @@ export async function ensureSchema(): Promise<void> {
 
   schemaReadyPromise = (async () => {
     const activePool = getPool();
-    const client = await activePool.connect();
+    let client: PoolClient;
+    try {
+      client = await activePool.connect();
+    } catch (connectErr) {
+      if (!isTransientConnectionError(connectErr)) {
+        throw connectErr;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      client = await activePool.connect();
+    }
     try {
       // Fast path: if schema already exists (e.g. applied via supabase/schema.sql), skip DDL
       try {
@@ -541,9 +682,9 @@ export async function ensureSchema(): Promise<void> {
         await client.query(`SELECT 1 FROM log_orders LIMIT 1`);
         return;
       } catch (probeErr) {
-        const { code } = unwrapPgError(probeErr);
+        const { rawCodes } = unwrapPgError(probeErr);
         // Only run DDL when a table is actually missing (42P01); rethrow connectivity/auth errors
-        if (code && code !== '42P01') {
+        if (!rawCodes.includes('42P01')) {
           throw probeErr;
         }
       }
@@ -551,9 +692,9 @@ export async function ensureSchema(): Promise<void> {
         try {
           await client.query(stmt);
         } catch (ddlErr) {
-          const { code } = unwrapPgError(ddlErr);
+          const { rawCodes } = unwrapPgError(ddlErr);
           // Concurrent cold-start instances running CREATE TABLE IF NOT EXISTS can race on pg_type
-          if (code === '42P07' || code === '23505') {
+          if (rawCodes.includes('42P07') || rawCodes.includes('23505')) {
             continue;
           }
           throw ddlErr;

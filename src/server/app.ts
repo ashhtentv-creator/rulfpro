@@ -4,7 +4,7 @@ import express, { type Request, type Response } from 'express';
 import { adminRouter } from './adminRoutes';
 import { authenticateRequest } from './auth';
 import { authRouter } from './authRoutes';
-import { isDatabaseConfigured } from './db';
+import { isDatabaseConfigured, probeDatabase } from './db';
 import { storeRouter } from './storeRoutes';
 
 dotenv.config();
@@ -257,11 +257,26 @@ async function lookupSingleBin(bin: string): Promise<NormalizedBinInfo | null> {
 
 const apiRouter = express.Router();
 
-apiRouter.get('/health', (_req, res) => {
+apiRouter.get('/health', async (req, res) => {
+  const databaseConfigured = isDatabaseConfigured();
+  const sessionSecretConfigured = Boolean((process.env.SESSION_SECRET || '').trim());
+  if (req.query.check === 'db') {
+    const db = await probeDatabase();
+    res.status(db.reachable ? 200 : 503).json({
+      ok: db.reachable,
+      databaseConfigured,
+      sessionSecretConfigured,
+      databaseReachable: db.reachable,
+      ...(db.errorCode ? { errorCode: db.errorCode } : {}),
+      ...(db.pgCode ? { pgCode: db.pgCode } : {}),
+      ...(db.errorMessage ? { error: db.errorMessage } : {}),
+    });
+    return;
+  }
   res.json({
     ok: true,
-    databaseConfigured: isDatabaseConfigured(),
-    sessionSecretConfigured: Boolean((process.env.SESSION_SECRET || '').trim()),
+    databaseConfigured,
+    sessionSecretConfigured,
   });
 });
 

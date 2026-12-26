@@ -23,7 +23,7 @@ import {
 import { getUtcLeaderboardWeekRange } from '../lib/leaderboard';
 import { validatePartnerChatMessage } from '../lib/partnerApplications';
 import { generateId, isBootstrapAdmin, requireAdmin, type AuthedRequest } from './auth';
-import { query, requireDbConfigured, withTransaction } from './db';
+import { classifyDatabaseError, query, requireDbConfigured, withTransaction } from './db';
 import {
   mapCardRow,
   mapDepositRequestRow,
@@ -68,6 +68,14 @@ function sendErr(res: Response, err: unknown, fallback: string): void {
     (err as { cause?: { code?: string } } | null)?.cause?.code;
   if (pgCode === '23505') {
     res.status(409).json({ error: 'A record with that unique value already exists.' });
+    return;
+  }
+  const classified = classifyDatabaseError(err);
+  if (classified) {
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
+    });
     return;
   }
   console.error(fallback, err);

@@ -312,16 +312,58 @@ function shouldUseSsl(connectionString: string): boolean {
   }
 }
 
+export type PoolerMode = 'transaction' | 'session' | 'direct' | 'other' | 'none';
+
+export function getPoolerInfo(): {
+  poolerMode: PoolerMode;
+  autoSwitchedToTransactionPooler: boolean;
+} {
+  const url = getDatabaseUrl();
+  if (!isDatabaseConfigured()) {
+    return { poolerMode: 'none', autoSwitchedToTransactionPooler: false };
+  }
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port || '5432';
+    const keepSession = process.env.DATABASE_KEEP_SESSION_POOLER?.toLowerCase() === 'true';
+    if (host.endsWith('.pooler.supabase.com')) {
+      if (port === '6543') {
+        return { poolerMode: 'transaction', autoSwitchedToTransactionPooler: false };
+      }
+      if (port === '5432' && !keepSession) {
+        return { poolerMode: 'transaction', autoSwitchedToTransactionPooler: true };
+      }
+      return { poolerMode: 'session', autoSwitchedToTransactionPooler: false };
+    }
+    if (host.endsWith('.supabase.co')) {
+      return { poolerMode: 'direct', autoSwitchedToTransactionPooler: false };
+    }
+    return { poolerMode: 'other', autoSwitchedToTransactionPooler: false };
+  } catch {
+    return { poolerMode: 'other', autoSwitchedToTransactionPooler: false };
+  }
+}
+
 function normalizeConnectionString(rawUrl: string, useSsl: boolean): string {
-  if (!useSsl) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
-    // In pg v8, sslmode=require in the URL overrides `ssl: { rejectUnauthorized: false }`
-    // and causes SELF_SIGNED_CERT_IN_CHAIN against Supabase poolers.
-    parsed.searchParams.delete('sslmode');
-    parsed.searchParams.delete('sslrootcert');
-    parsed.searchParams.delete('sslcert');
-    parsed.searchParams.delete('sslkey');
+    if (useSsl) {
+      // In pg v8, sslmode=require in the URL overrides `ssl: { rejectUnauthorized: false }`
+      // and causes SELF_SIGNED_CERT_IN_CHAIN against Supabase poolers.
+      parsed.searchParams.delete('sslmode');
+      parsed.searchParams.delete('sslrootcert');
+      parsed.searchParams.delete('sslcert');
+      parsed.searchParams.delete('sslkey');
+    }
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port || '5432';
+    const keepSession = process.env.DATABASE_KEEP_SESSION_POOLER?.toLowerCase() === 'true';
+    // Supabase Session Pooler (port 5432) caps total clients tightly across dev/preview/serverless.
+    // All queries in this app are stateless/unnamed, so Transaction Pooler (port 6543) is safe and prevents MaxClientsInSessionMode.
+    if (host.endsWith('.pooler.supabase.com') && port === '5432' && !keepSession) {
+      parsed.port = '6543';
+    }
     return parsed.toString();
   } catch {
     return rawUrl;
@@ -632,12 +674,12 @@ export function getPool(): pg.Pool {
       pool = new Pool({
         connectionString: normalizedUrl,
         ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-        max: Number(process.env.DATABASE_POOL_MAX) || (isServerless ? 3 : 10),
-        idleTimeoutMillis: isServerless ? 5_000 : 30_000,
+        max: Number(process.env.DATABASE_POOL_MAX) || (isServerless ? 2 : 3),
+        idleTimeoutMillis: isServerless ? 2_000 : 5_000,
         connectionTimeoutMillis: 15_000,
         keepAlive: true,
         keepAliveInitialDelayMillis: 10_000,
-        allowExitOnIdle: isServerless,
+        allowExitOnIdle: true,
       });
     } catch (err) {
       pool = null;

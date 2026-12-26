@@ -4,7 +4,7 @@ import express, { type Request, type Response } from 'express';
 import { adminRouter } from './adminRoutes';
 import { authenticateRequest } from './auth';
 import { authRouter } from './authRoutes';
-import { isDatabaseConfigured, probeDatabase } from './db';
+import { getPoolerInfo, isDatabaseConfigured, probeDatabase } from './db';
 import { storeRouter } from './storeRoutes';
 
 dotenv.config();
@@ -260,12 +260,14 @@ const apiRouter = express.Router();
 apiRouter.get('/health', async (req, res) => {
   const databaseConfigured = isDatabaseConfigured();
   const sessionSecretConfigured = Boolean((process.env.SESSION_SECRET || '').trim());
+  const pooler = getPoolerInfo();
   if (req.query.check === 'db') {
     const db = await probeDatabase();
     res.status(db.reachable ? 200 : 503).json({
       ok: db.reachable,
       databaseConfigured,
       sessionSecretConfigured,
+      ...pooler,
       databaseReachable: db.reachable,
       ...(db.errorCode ? { errorCode: db.errorCode } : {}),
       ...(db.pgCode ? { pgCode: db.pgCode } : {}),
@@ -277,6 +279,7 @@ apiRouter.get('/health', async (req, res) => {
     ok: true,
     databaseConfigured,
     sessionSecretConfigured,
+    ...pooler,
   });
 });
 

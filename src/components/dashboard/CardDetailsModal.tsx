@@ -74,7 +74,7 @@ export function CardDetailsModal({
             </div>
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Prefix:
+                BIN:
               </p>
               <p className="mt-0.5 font-mono text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
                 {card.bin}
@@ -91,7 +91,7 @@ export function CardDetailsModal({
             </div>
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Format:
+                Type:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
                 {card.type || '—'}
@@ -115,6 +115,40 @@ export function CardDetailsModal({
               </p>
             </div>
 
+            <div>
+              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                City:
+              </p>
+              <p className="mt-0.5 text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                {card.city || '—'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                State:
+              </p>
+              <p className="mt-0.5 text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                {card.state || '—'}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                ZIP:
+              </p>
+              <p className="mt-0.5 font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                {card.zip || '—'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                Price:
+              </p>
+              <p className="mt-0.5 text-[13.5px] font-bold tabular-nums text-zinc-950 dark:text-white">
+                {formatCurrency(card.pricePerCard)}
+              </p>
+            </div>
+
             <div className="col-span-2">
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                 Issuer:
@@ -124,20 +158,12 @@ export function CardDetailsModal({
               </p>
             </div>
 
-            <div>
+            <div className="col-span-2">
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                 Batch:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold text-zinc-950 dark:text-white">
                 {card.baseName}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Price:
-              </p>
-              <p className="mt-0.5 text-[13.5px] font-bold tabular-nums text-zinc-950 dark:text-white">
-                {formatCurrency(card.pricePerCard)}
               </p>
             </div>
           </div>

@@ -64,6 +64,19 @@ test('parseCardLine parses closed-loop prepaid gift card lines and masks codes',
   assert.equal(apple.country, 'UK');
   assert.equal(apple.pricePerCard, '22.00');
   assert.equal(apple.refundable, false);
+
+  const geoLine = 'VISA PREPAID | 486117******0760 | $100 | $89.00 | Austin | TX | 78701 | USA | SUTTON BANK';
+  const geo = parseCardLine(geoLine, 3, DEFAULT_OPTS);
+  assert.equal(geo.valid, true);
+  assert.equal(geo.bin, '486117');
+  assert.equal(geo.last4, '0760');
+  assert.equal(geo.brand, 'VISA');
+  assert.equal(geo.type, 'PREPAID');
+  assert.equal(geo.issuer, 'SUTTON BANK');
+  assert.equal(geo.city, 'Austin');
+  assert.equal(geo.state, 'TX');
+  assert.equal(geo.zip, '78701');
+  assert.equal(geo.country, 'USA');
 });
 
 test('parseCardLine masks unmasked numbers and discards PIN/CVV/PII tokens', () => {

@@ -132,17 +132,56 @@ export function BuyCardsFiltersDrawer({
 
             <div>
               <label
+                htmlFor="filter-state"
+                className="mb-1.5 block text-[12px] font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                State
+              </label>
+              <select
+                id="filter-state"
+                value={filters.state}
+                onChange={(e) => updateField('state', e.target.value)}
+                className="h-9 w-full cursor-pointer rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-[13px] text-zinc-900 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-[#141417] dark:text-zinc-100 dark:focus:border-zinc-600"
+              >
+                <option value="all">All states</option>
+                {facets.states.map((state) => (
+                  <option key={state} value={state}>
+                    {state}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="filter-zip"
+                className="mb-1.5 block text-[12px] font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                ZIP
+              </label>
+              <input
+                id="filter-zip"
+                type="text"
+                value={filters.zip}
+                onChange={(e) => updateField('zip', e.target.value)}
+                placeholder="ZIP code"
+                className="h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-[#141417] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-600"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="filter-bin"
                 className="mb-1.5 block text-[12px] font-medium text-zinc-700 dark:text-zinc-300"
               >
-                Prefix
+                BIN
               </label>
               <input
                 id="filter-bin"
                 type="text"
                 value={filters.binQuery}
                 onChange={(e) => updateField('binQuery', e.target.value)}
-                placeholder="Prefix or comma-separated"
+                placeholder="BIN or comma-separated"
                 className="h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-[#141417] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-600"
               />
             </div>

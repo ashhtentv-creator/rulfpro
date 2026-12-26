@@ -1006,6 +1006,12 @@ export function parseCardLine(
   let codeMatched = false;
 
   const moneyTokens: { amount: string; numeric: number; currency: string }[] = [];
+  let stateIndex = -1;
+  const unclassified: { index: number; value: string }[] = [];
+  const hasExplicitUs = tokens.some((t) =>
+    /^(US|USA|UNITED STATES|UNITED STATES OF AMERICA)$/i.test(t.trim())
+  );
+  const hasAnyUsZip = tokens.some((t) => /^\d{5}(?:-\d{4})?$/.test(t.trim()));
 
   for (let idx = 0; idx < tokens.length; idx += 1) {
     const token = tokens[idx];
@@ -1198,9 +1204,10 @@ export function parseCardLine(
 
     // 9. Country / Region
     if (!country && COUNTRY_ALIASES[upper]) {
-      // Do not misread 2-letter US state codes as countries if US is present
-      const isAmbiguousState = STATE_CODES.has(upper) && upper !== 'CA';
-      if (!isAmbiguousState || tokens.every((t) => !isZipToken(t))) {
+      // Do not misread 2-letter US state codes (including CA) as countries in US lines
+      const isAmbiguousState = STATE_CODES.has(upper);
+      const preferState = isAmbiguousState && (hasExplicitUs || (hasAnyUsZip && upper !== 'CA'));
+      if (!preferState) {
         country = COUNTRY_ALIASES[upper];
         explicitCountry = true;
         continue;
@@ -1210,6 +1217,7 @@ export function parseCardLine(
     // 10. US State code & ZIP
     if (!state && STATE_CODES.has(upper)) {
       state = upper;
+      stateIndex = idx;
       continue;
     }
     if (!zip && isZipToken(token)) {
@@ -1231,6 +1239,19 @@ export function parseCardLine(
     if (!issuer && ISSUED_BY_PATTERN.test(token)) {
       issuer = token;
       explicitIssuer = true;
+      continue;
+    }
+
+    unclassified.push({ index: idx, value: token });
+  }
+
+  // Assign city from the unclassified alphabetic token immediately preceding the state token
+  if (!city && stateIndex !== -1) {
+    const cityCandidates = unclassified.filter(
+      (item) => item.index < stateIndex && !/\d/.test(item.value)
+    );
+    if (cityCandidates.length > 0) {
+      city = cityCandidates[cityCandidates.length - 1].value;
     }
   }
 

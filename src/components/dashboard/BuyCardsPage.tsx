@@ -627,6 +627,21 @@ export function BuyCardsPage({
                             {card.country}
                           </td>
                         )}
+                        {columnVisibility.city && (
+                          <td className="py-3 pr-4 text-zinc-700 dark:text-zinc-300">
+                            {card.city || '-'}
+                          </td>
+                        )}
+                        {columnVisibility.state && (
+                          <td className="py-3 pr-4 text-zinc-700 dark:text-zinc-300">
+                            {card.state || '-'}
+                          </td>
+                        )}
+                        {columnVisibility.zip && (
+                          <td className="py-3 pr-4 font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                            {card.zip || '-'}
+                          </td>
+                        )}
                         {columnVisibility.baseName && (
                           <td className="py-3 pr-4">
                             <div className="flex items-center gap-2 whitespace-nowrap">
@@ -763,7 +778,7 @@ export function BuyCardsPage({
 
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12.5px]">
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">Brand / Format</dt>
+                <dt className="text-zinc-500 dark:text-zinc-400">Brand / Type</dt>
                 <dd className="font-medium uppercase text-zinc-950 dark:text-zinc-100">
                   {infoCard.brand} · {infoCard.type}
                 </dd>
@@ -781,7 +796,7 @@ export function BuyCardsPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">Prefix</dt>
+                <dt className="text-zinc-500 dark:text-zinc-400">BIN</dt>
                 <dd className="font-mono font-medium tabular-nums text-zinc-950 dark:text-zinc-100">
                   {infoCard.bin}
                 </dd>
@@ -790,6 +805,18 @@ export function BuyCardsPage({
                 <dt className="text-zinc-500 dark:text-zinc-400">Region</dt>
                 <dd className="font-medium uppercase text-zinc-950 dark:text-zinc-100">
                   {infoCard.country || '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500 dark:text-zinc-400">City</dt>
+                <dd className="font-medium text-zinc-950 dark:text-zinc-100">
+                  {infoCard.city || '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500 dark:text-zinc-400">State / ZIP</dt>
+                <dd className="font-mono font-medium tabular-nums text-zinc-950 dark:text-zinc-100">
+                  {[infoCard.state, infoCard.zip].filter((v) => v && v !== '-').join(' ') || '-'}
                 </dd>
               </div>
             </dl>

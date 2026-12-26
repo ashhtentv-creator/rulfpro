@@ -68,8 +68,6 @@ export interface BuyCardFilters {
   phone: TriStateFilter;
   name: TriStateFilter;
   fullAddress: TriStateFilter;
-  dob: TriStateFilter;
-  ssn: TriStateFilter;
   ipAddress: TriStateFilter;
   userAgent: TriStateFilter;
 }
@@ -88,8 +86,6 @@ export const DEFAULT_BUY_CARD_FILTERS: BuyCardFilters = {
   phone: 'all',
   name: 'all',
   fullAddress: 'all',
-  dob: 'all',
-  ssn: 'all',
   ipAddress: 'all',
   userAgent: 'all',
 };
@@ -113,8 +109,6 @@ export interface CardListing {
   hasPhone: boolean;
   hasName: boolean;
   hasFullAddress: boolean;
-  hasDob: boolean;
-  hasSsn: boolean;
   hasIpAddress: boolean;
   hasUserAgent: boolean;
   status: 'available' | 'sold';
@@ -242,8 +236,6 @@ export function filterCardListings(
       if (!matchesTriState(card.hasFullAddress, filters.fullAddress)) {
         return false;
       }
-      if (!matchesTriState(card.hasDob, filters.dob)) return false;
-      if (!matchesTriState(card.hasSsn, filters.ssn)) return false;
       if (!matchesTriState(card.hasIpAddress, filters.ipAddress)) return false;
       if (!matchesTriState(card.hasUserAgent, filters.userAgent)) return false;
 
@@ -290,8 +282,6 @@ export function countActiveDrawerFilters(filters: BuyCardFilters): number {
   if (filters.phone !== 'all') count += 1;
   if (filters.name !== 'all') count += 1;
   if (filters.fullAddress !== 'all') count += 1;
-  if (filters.dob !== 'all') count += 1;
-  if (filters.ssn !== 'all') count += 1;
   if (filters.ipAddress !== 'all') count += 1;
   if (filters.userAgent !== 'all') count += 1;
   return count;

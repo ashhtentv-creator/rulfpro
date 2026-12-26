@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   detectBrandFromBin,
   extractPriceFromBaseName,
+  isSyntheticGiftCardPrefix,
   parseBulkCardsInput,
   parseCardLine,
   type CardParseDefaults,
@@ -10,147 +11,153 @@ import {
 import { applyBinMetadataToDraft } from './binLookup';
 
 const DEFAULT_OPTS: CardParseDefaults = {
-  baseName: 'US-AVS + AUTH (95%)-1.35USD',
+  baseName: 'US-PREPAID GIFT (95%)-1.35USD',
   pricePerCard: '1.35',
   refundable: true,
   fallbackIssuer: 'UNKNOWN BANK',
   fallbackCountry: 'USA',
 };
 
-test('detectBrandFromBin and extractPriceFromBaseName detect common card networks and base prices', () => {
+test('detectBrandFromBin, isSyntheticGiftCardPrefix, and extractPriceFromBaseName work for gift cards', () => {
   assert.equal(detectBrandFromBin('486117'), 'VISA');
   assert.equal(detectBrandFromBin('532839'), 'MASTERCARD');
-  assert.equal(detectBrandFromBin('222100'), 'MASTERCARD');
   assert.equal(detectBrandFromBin('371449'), 'AMEX');
   assert.equal(detectBrandFromBin('601100'), 'DISCOVER');
+  assert.equal(detectBrandFromBin('900001'), 'AMAZON');
+  assert.equal(isSyntheticGiftCardPrefix('900001'), true);
+  assert.equal(isSyntheticGiftCardPrefix('486117'), false);
 
   assert.equal(extractPriceFromBaseName('US-AVS + AUTH (95%)-1.35USD'), '1.35');
-  assert.equal(extractPriceFromBaseName('US-GOOD(95%)-0.95USD'), '0.95');
-  assert.equal(extractPriceFromBaseName('FRESH PHISH $2.00'), '2.00');
+  assert.equal(extractPriceFromBaseName('AMAZON EGIFT $2.00'), '2.00');
   assert.equal(extractPriceFromBaseName('VIP MIXED'), null);
 });
 
-test('parseCardLine auto-parses full pipe-delimited card export lines with data flags', () => {
-  const line =
-    '5328391234563862 | 09/28 | 412 | John Carter | 742 Evergreen Ter | Wichita | KS | 67207 | USA | 316-555-0192 | john@example.com | 192.168.1.44 | MASTERCARD CREDIT WORLD | CAPITAL ONE, NATIONAL ASSOCIATION';
-  const parsed = parseCardLine(line, 1, DEFAULT_OPTS);
+test('parseCardLine parses closed-loop prepaid gift card lines and masks codes', () => {
+  const amazonLine = 'AMAZON | $50 | USD | USA | XXXX-XXXX-XXXX-1234 | $45.00';
+  const amazon = parseCardLine(amazonLine, 1, DEFAULT_OPTS);
+
+  assert.equal(amazon.valid, true);
+  assert.equal(amazon.brand, 'AMAZON');
+  assert.equal(amazon.bin, '900001');
+  assert.equal(amazon.last4, '1234');
+  assert.equal(amazon.type, 'PREPAID');
+  assert.equal(amazon.level, '$50 USD');
+  assert.equal(amazon.issuer, 'AMAZON');
+  assert.equal(amazon.country, 'USA');
+  assert.equal(amazon.pricePerCard, '45.00');
+  assert.equal(amazon.hasEmail, false);
+  assert.equal(amazon.hasPhone, false);
+  assert.equal(amazon.hasName, false);
+  assert.equal(amazon.hasFullAddress, false);
+  assert.equal(amazon.hasIpAddress, false);
+  assert.equal(amazon.hasUserAgent, false);
+  assert.equal(amazon.rawLine.includes('XXXX-XXXX'), false);
+
+  const appleLine = 'Apple | EGIFT | £25 | UK | ****9876 | $22.00 | non-refundable';
+  const apple = parseCardLine(appleLine, 2, DEFAULT_OPTS);
+  assert.equal(apple.valid, true);
+  assert.equal(apple.brand, 'APPLE');
+  assert.equal(apple.bin, '900002');
+  assert.equal(apple.last4, '9876');
+  assert.equal(apple.type, 'EGIFT');
+  assert.equal(apple.level, '£25 GBP');
+  assert.equal(apple.country, 'UK');
+  assert.equal(apple.pricePerCard, '22.00');
+  assert.equal(apple.refundable, false);
+});
+
+test('parseCardLine masks unmasked numbers and discards PIN/CVV/PII tokens', () => {
+  const raw =
+    '4861170011340760 | 09/28 | 412 | VISA PREPAID | $100 | $88.00 | PIN: 9988 | john@example.com | 192.168.1.44 | USA';
+  const parsed = parseCardLine(raw, 1, DEFAULT_OPTS);
 
   assert.equal(parsed.valid, true);
-  assert.equal(parsed.bin, '532839');
-  assert.equal(parsed.last4, '3862');
-  assert.equal(parsed.brand, 'MASTERCARD');
-  assert.equal(parsed.type, 'CREDIT');
-  assert.equal(parsed.level, 'WORLD');
-  assert.equal(parsed.issuer, 'CAPITAL ONE, NATIONAL ASSOCIATION');
-  assert.equal(parsed.city, 'Wichita');
-  assert.equal(parsed.state, 'KS');
-  assert.equal(parsed.zip, '67207');
+  assert.equal(parsed.bin, '486117');
+  assert.equal(parsed.last4, '0760');
+  assert.equal(parsed.brand, 'VISA');
+  assert.equal(parsed.type, 'PREPAID');
+  assert.equal(parsed.level, '$100 USD');
+  assert.equal(parsed.pricePerCard, '88.00');
   assert.equal(parsed.country, 'USA');
-  assert.equal(parsed.hasName, true);
-  assert.equal(parsed.hasFullAddress, true);
-  assert.equal(parsed.hasPhone, true);
-  assert.equal(parsed.hasEmail, true);
-  assert.equal(parsed.hasIpAddress, true);
-  assert.equal(parsed.hasDob, false);
-  assert.equal(parsed.hasSsn, false);
-  assert.equal(parsed.hasUserAgent, false);
+  // Secrets and PII must never remain in rawLine or flags
+  assert.equal(parsed.rawLine.includes('4861170011340760'), false);
+  assert.equal(parsed.rawLine.includes('9988'), false);
+  assert.equal(parsed.rawLine.includes('412'), false);
+  assert.equal(parsed.rawLine.includes('john@example.com'), false);
+  assert.equal(parsed.hasEmail, false);
+  assert.equal(parsed.hasIpAddress, false);
 });
 
-test('parseCardLine handles masked PAN, DOB, SSN, User-Agent, and key-value lines', () => {
-  const maskedLine =
-    '486117******0760|VISA|DEBIT|CLASSIC|CHASE BANK|USA|Austin|TX|78701|1991-04-12|123-45-6789|Mozilla/5.0 (Windows NT 10.0)';
-  const masked = parseCardLine(maskedLine, 1, DEFAULT_OPTS);
-  assert.equal(masked.valid, true);
-  assert.equal(masked.bin, '486117');
-  assert.equal(masked.last4, '0760');
-  assert.equal(masked.brand, 'VISA');
-  assert.equal(masked.type, 'DEBIT');
-  assert.equal(masked.level, 'CLASSIC');
-  assert.equal(masked.issuer, 'CHASE BANK');
-  assert.equal(masked.city, 'Austin');
-  assert.equal(masked.state, 'TX');
-  assert.equal(masked.zip, '78701');
-  assert.equal(masked.hasDob, true);
-  assert.equal(masked.hasSsn, true);
-  assert.equal(masked.hasUserAgent, true);
-
+test('parseCardLine handles key-value gift card entries', () => {
   const kvLine =
-    'BIN: 371449 | Last4: 1005 | Bank: AMEX CENTURION BANK | City: Miami | State: FL | Zip: 33101 | Price: 3.50';
-  const kv = parseCardLine(kvLine, 2, DEFAULT_OPTS);
+    'Brand: Steam | Type: Digital | Value: €50 | Country: DE | Code: ****-4321 | Price: 42.50 | PIN: 1234';
+  const kv = parseCardLine(kvLine, 1, DEFAULT_OPTS);
+
   assert.equal(kv.valid, true);
-  assert.equal(kv.bin, '371449');
-  assert.equal(kv.last4, '1005');
-  assert.equal(kv.brand, 'AMEX');
-  assert.equal(kv.issuer, 'AMEX CENTURION BANK');
-  assert.equal(kv.city, 'Miami');
-  assert.equal(kv.state, 'FL');
-  assert.equal(kv.zip, '33101');
-  assert.equal(kv.pricePerCard, '3.50');
+  assert.equal(kv.brand, 'STEAM');
+  assert.equal(kv.bin, '900004');
+  assert.equal(kv.last4, '4321');
+  assert.equal(kv.type, 'EGIFT');
+  assert.equal(kv.level, '€50 EUR');
+  assert.equal(kv.country, 'DE');
+  assert.equal(kv.pricePerCard, '42.50');
+  assert.equal(kv.rawLine.includes('1234'), false);
 });
 
-test('parseBulkCardsInput skips comment/empty lines and marks invalid rows clearly', () => {
-  const raw = [
-    '# batch 1',
-    '',
-    '4532015112830366|05/29|789|Alice Brown|100 Main St|Denver|CO|80202|USA',
+test('parseBulkCardsInput handles CSV headers, skips comments, and flags invalid rows', () => {
+  const csv = [
+    '# gift card batch',
+    'brand,type,value,currency,country,code,price,pin',
+    'Target,Physical,100,USD,USA,****-5544,91.00,7777',
     'invalid-line-without-digits',
   ].join('\n');
 
-  const rows = parseBulkCardsInput(raw, DEFAULT_OPTS);
+  const rows = parseBulkCardsInput(csv, DEFAULT_OPTS);
   assert.equal(rows.length, 2);
   assert.equal(rows[0].valid, true);
-  assert.equal(rows[0].brand, 'VISA');
-  assert.equal(rows[0].city, 'Denver');
-  assert.equal(rows[0].state, 'CO');
+  assert.equal(rows[0].brand, 'TARGET');
+  assert.equal(rows[0].bin, '900009');
+  assert.equal(rows[0].last4, '5544');
+  assert.equal(rows[0].type, 'PHYSICAL');
+  assert.equal(rows[0].level, '$100 USD');
+  assert.equal(rows[0].pricePerCard, '91.00');
+  assert.equal(rows[0].rawLine.includes('7777'), false);
+
   assert.equal(rows[1].valid, false);
   assert.ok(rows[1].error);
 });
 
-test('applyBinMetadataToDraft enriches inferred fields while preserving explicit tokens and expanded countries', () => {
-  const minimalLine = '4571736012345678|08/29|123';
-  const draft = parseCardLine(minimalLine, 1, DEFAULT_OPTS);
+test('applyBinMetadataToDraft skips synthetic 900xxx gift cards and enriches open-loop BINs', () => {
+  const closedLoop = parseCardLine(
+    'AMAZON | $50 | USA | ****-1111 | $45.00',
+    1,
+    DEFAULT_OPTS
+  );
+  const unchanged = applyBinMetadataToDraft(closedLoop, {
+    bin: '900001',
+    brand: 'OTHER',
+    type: 'CREDIT',
+    level: 'CLASSIC',
+    issuer: 'OTHER BANK',
+    country: 'DE',
+    source: 'binlist',
+  });
+  assert.equal(unchanged.brand, 'AMAZON');
+  assert.equal(unchanged.country, 'USA');
 
-  assert.equal(draft.explicitFields?.brand, false);
-  assert.equal(draft.explicitFields?.type, false);
-  assert.equal(draft.explicitFields?.country, false);
-
-  const enriched = applyBinMetadataToDraft(draft, {
+  const openLoop = parseCardLine('457173******5678 | $25', 2, DEFAULT_OPTS);
+  const enriched = applyBinMetadataToDraft(openLoop, {
     bin: '457173',
     brand: 'VISA',
-    type: 'DEBIT',
-    level: 'DANKORT',
+    type: 'PREPAID',
+    level: 'CLASSIC',
     issuer: 'JYSKE BANK',
     country: 'DK',
     source: 'handyapi',
   });
-
   assert.equal(enriched.valid, true);
   assert.equal(enriched.brand, 'VISA');
-  assert.equal(enriched.type, 'DEBIT');
-  assert.equal(enriched.level, 'DANKORT');
   assert.equal(enriched.issuer, 'JYSKE BANK');
   assert.equal(enriched.country, 'DK');
-
-  const explicitCountryLine =
-    '4571736012345678|08/29|123|DENMARK|CREDIT';
-  const explicitDraft = parseCardLine(explicitCountryLine, 2, DEFAULT_OPTS);
-  assert.equal(explicitDraft.country, 'DK');
-  assert.equal(explicitDraft.type, 'CREDIT');
-  assert.equal(explicitDraft.explicitFields?.country, true);
-  assert.equal(explicitDraft.explicitFields?.type, true);
-
-  const enrichedExplicit = applyBinMetadataToDraft(explicitDraft, {
-    bin: '457173',
-    brand: 'VISA',
-    type: 'DEBIT',
-    level: 'CLASSIC',
-    issuer: 'JYSKE BANK',
-    country: 'DE',
-    source: 'binlist',
-  });
-
-  assert.equal(enrichedExplicit.country, 'DK');
-  assert.equal(enrichedExplicit.type, 'CREDIT');
-  assert.equal(enrichedExplicit.issuer, 'JYSKE BANK');
-  assert.equal(enrichedExplicit.level, 'CLASSIC');
+  assert.equal(enriched.level, '$25 USD');
 });

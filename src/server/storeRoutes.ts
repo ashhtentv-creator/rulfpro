@@ -786,8 +786,6 @@ function mapCardRow(r: Record<string, unknown>) {
     hasPhone: Boolean(r.has_phone),
     hasName: Boolean(r.has_name),
     hasFullAddress: Boolean(r.has_full_address),
-    hasDob: Boolean(r.has_dob),
-    hasSsn: Boolean(r.has_ssn),
     hasIpAddress: Boolean(r.has_ip_address),
     hasUserAgent: Boolean(r.has_user_agent),
     status: r.status === 'sold' ? ('sold' as const) : ('available' as const),

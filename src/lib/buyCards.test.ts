@@ -30,8 +30,6 @@ function makeListing(overrides: Partial<CardListing> = {}): CardListing {
     hasPhone: overrides.hasPhone ?? true,
     hasName: overrides.hasName ?? true,
     hasFullAddress: overrides.hasFullAddress ?? true,
-    hasDob: overrides.hasDob ?? false,
-    hasSsn: overrides.hasSsn ?? false,
     hasIpAddress: overrides.hasIpAddress ?? true,
     hasUserAgent: overrides.hasUserAgent ?? false,
     status: 'available',
@@ -74,7 +72,7 @@ test('filterCardListings filters by search, comma-separated BINs, baseName, and 
     bin: '532839',
     brand: 'MASTERCARD',
     baseName: 'US-AVS + AUTH (95%)-1.35USD',
-    hasDob: false,
+    hasUserAgent: false,
   });
   const c2 = makeListing({
     id: 'c2',
@@ -83,7 +81,7 @@ test('filterCardListings filters by search, comma-separated BINs, baseName, and 
     brand: 'VISA',
     baseName: 'US-GOOD(95%)-0.95USD',
     pricePerCard: 0.95,
-    hasDob: true,
+    hasUserAgent: true,
     refundable: false,
   });
 
@@ -96,7 +94,7 @@ test('filterCardListings filters by search, comma-separated BINs, baseName, and 
     2
   );
   assert.equal(
-    filterCardListings([c1, c2], { ...DEFAULT_BUY_CARD_FILTERS, dob: 'yes' }).length,
+    filterCardListings([c1, c2], { ...DEFAULT_BUY_CARD_FILTERS, userAgent: 'yes' }).length,
     1
   );
   assert.equal(
@@ -115,7 +113,7 @@ test('countActiveDrawerFilters and calculateSelectedTotal compute counts accurat
       ...DEFAULT_BUY_CARD_FILTERS,
       country: 'USA',
       binQuery: '486117',
-      ssn: 'yes',
+      email: 'yes',
     }),
     3
   );

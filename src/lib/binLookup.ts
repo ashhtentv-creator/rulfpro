@@ -1,5 +1,9 @@
 import { getSessionToken } from './apiClient';
-import { revalidateParsedCardDraft, type ParsedCardDraft } from './cardParser';
+import {
+  isSyntheticGiftCardPrefix,
+  revalidateParsedCardDraft,
+  type ParsedCardDraft,
+} from './cardParser';
 
 export interface BinMetadata {
   bin: string;
@@ -22,7 +26,7 @@ export async function fetchBinMetadataBatch(
 
   for (const raw of bins) {
     const clean = raw.replace(/\D/g, '').slice(0, 8);
-    if (!/^\d{6,8}$/.test(clean) || seen.has(clean)) continue;
+    if (!/^\d{6,8}$/.test(clean) || isSyntheticGiftCardPrefix(clean) || seen.has(clean)) continue;
     seen.add(clean);
     const cached = clientBinCache.get(clean);
     if (cached) {
@@ -77,7 +81,7 @@ export function applyBinMetadataToDraft(
   draft: ParsedCardDraft,
   meta: BinMetadata | undefined
 ): ParsedCardDraft {
-  if (!meta) return draft;
+  if (!meta || isSyntheticGiftCardPrefix(draft.bin)) return draft;
   const exp = draft.explicitFields;
 
   const nextBrand =

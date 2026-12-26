@@ -700,8 +700,6 @@ export interface CardListingCreateInput {
   hasPhone: boolean;
   hasName: boolean;
   hasFullAddress: boolean;
-  hasDob: boolean;
-  hasSsn: boolean;
   hasIpAddress: boolean;
   hasUserAgent: boolean;
 }

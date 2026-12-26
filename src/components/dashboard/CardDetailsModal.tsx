@@ -205,8 +205,6 @@ export function CardDetailsModal({
               {featureRow('Full Name', card.hasName)}
               {featureRow('Phone Number', card.hasPhone)}
               {featureRow('Full Address', card.hasFullAddress)}
-              {featureRow('Date of Birth', card.hasDob)}
-              {featureRow('SSN', card.hasSsn)}
               {featureRow('IP Address', card.hasIpAddress)}
               {featureRow('User Agent', card.hasUserAgent)}
             </div>

@@ -25,8 +25,6 @@ const DATA_ATTRIBUTE_FIELDS: {
     | 'phone'
     | 'name'
     | 'fullAddress'
-    | 'dob'
-    | 'ssn'
     | 'ipAddress'
     | 'userAgent'
   >;
@@ -36,8 +34,6 @@ const DATA_ATTRIBUTE_FIELDS: {
   { key: 'phone', label: 'Phone' },
   { key: 'name', label: 'Name' },
   { key: 'fullAddress', label: 'Full address' },
-  { key: 'dob', label: 'DOB' },
-  { key: 'ssn', label: 'SSN' },
   { key: 'ipAddress', label: 'IP address' },
   { key: 'userAgent', label: 'User agent' },
 ];

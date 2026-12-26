@@ -821,8 +821,6 @@ export function BuyCardsPage({
                   ['Full Address', infoCard.hasFullAddress],
                   ['Email', infoCard.hasEmail],
                   ['Phone', infoCard.hasPhone],
-                  ['DOB', infoCard.hasDob],
-                  ['SSN', infoCard.hasSsn],
                   ['IP Address', infoCard.hasIpAddress],
                   ['User Agent', infoCard.hasUserAgent],
                 ].map(([label, present]) => (

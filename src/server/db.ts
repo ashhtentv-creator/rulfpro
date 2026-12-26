@@ -135,8 +135,6 @@ const SCHEMA_STATEMENTS = [
     has_phone BOOLEAN NOT NULL DEFAULT FALSE,
     has_name BOOLEAN NOT NULL DEFAULT FALSE,
     has_full_address BOOLEAN NOT NULL DEFAULT FALSE,
-    has_dob BOOLEAN NOT NULL DEFAULT FALSE,
-    has_ssn BOOLEAN NOT NULL DEFAULT FALSE,
     has_ip_address BOOLEAN NOT NULL DEFAULT FALSE,
     has_user_agent BOOLEAN NOT NULL DEFAULT FALSE,
     status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'sold')),

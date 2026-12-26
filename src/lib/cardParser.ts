@@ -30,8 +30,6 @@ export interface ParsedCardDraft {
   hasPhone: boolean;
   hasName: boolean;
   hasFullAddress: boolean;
-  hasDob: boolean;
-  hasSsn: boolean;
   hasIpAddress: boolean;
   hasUserAgent: boolean;
   valid: boolean;
@@ -45,49 +43,164 @@ export interface ParsedCardDraft {
   };
 }
 
+/**
+ * Reserved private-range (900xxx) catalog prefixes for closed-loop gift card brands
+ * that do not have a payment-network IIN/BIN. External BIN lookups skip 900xxx prefixes.
+ */
+const GIFT_CARD_PREFIXES: Record<string, string> = {
+  AMAZON: '900001',
+  APPLE: '900002',
+  'GOOGLE PLAY': '900003',
+  STEAM: '900004',
+  PLAYSTATION: '900005',
+  XBOX: '900006',
+  NINTENDO: '900007',
+  ROBLOX: '900008',
+  TARGET: '900009',
+  WALMART: '900010',
+  'BEST BUY': '900011',
+  STARBUCKS: '900012',
+  UBER: '900013',
+  DOORDASH: '900014',
+  AIRBNB: '900015',
+  NETFLIX: '900016',
+  SPOTIFY: '900017',
+  SEPHORA: '900018',
+  NIKE: '900019',
+  'HOME DEPOT': '900020',
+  LOWES: '900021',
+  CVS: '900022',
+  WALGREENS: '900023',
+  EBAY: '900024',
+  PAYPAL: '900025',
+  'RAZER GOLD': '900026',
+  'GREEN DOT': '900027',
+  'VANILLA GIFT': '900028',
+  ONEVANILLA: '900029',
+  'PREPAID GIFT': '900099',
+};
+
 const KNOWN_BRANDS: Record<string, string> = {
+  // Open-loop prepaid networks
   VISA: 'VISA',
+  'VISA PREPAID': 'VISA',
+  'VISA GIFT': 'VISA',
   MC: 'MASTERCARD',
   MASTERCARD: 'MASTERCARD',
   'MASTER CARD': 'MASTERCARD',
+  'MASTERCARD PREPAID': 'MASTERCARD',
+  'MASTERCARD GIFT': 'MASTERCARD',
   AMEX: 'AMEX',
   'AMERICAN EXPRESS': 'AMEX',
+  'AMEX GIFT': 'AMEX',
   DISCOVER: 'DISCOVER',
   DISC: 'DISCOVER',
   JCB: 'JCB',
   DINERS: 'DINERS',
   'DINERS CLUB': 'DINERS',
   UNIONPAY: 'UNIONPAY',
-  'UNION PAY': 'UNIONPAY',
+  // Closed-loop / prepaid retail gift card brands
+  AMAZON: 'AMAZON',
+  AMZN: 'AMAZON',
+  APPLE: 'APPLE',
+  ITUNES: 'APPLE',
+  'APPLE/ITUNES': 'APPLE',
+  'APP STORE': 'APPLE',
+  GOOGLE: 'GOOGLE PLAY',
+  'GOOGLE PLAY': 'GOOGLE PLAY',
+  GPLAY: 'GOOGLE PLAY',
+  STEAM: 'STEAM',
+  PLAYSTATION: 'PLAYSTATION',
+  PSN: 'PLAYSTATION',
+  XBOX: 'XBOX',
+  NINTENDO: 'NINTENDO',
+  ESHOP: 'NINTENDO',
+  ROBLOX: 'ROBLOX',
+  TARGET: 'TARGET',
+  WALMART: 'WALMART',
+  'BEST BUY': 'BEST BUY',
+  BESTBUY: 'BEST BUY',
+  STARBUCKS: 'STARBUCKS',
+  SBUX: 'STARBUCKS',
+  UBER: 'UBER',
+  'UBER EATS': 'UBER',
+  DOORDASH: 'DOORDASH',
+  AIRBNB: 'AIRBNB',
+  NETFLIX: 'NETFLIX',
+  SPOTIFY: 'SPOTIFY',
+  SEPHORA: 'SEPHORA',
+  NIKE: 'NIKE',
+  'HOME DEPOT': 'HOME DEPOT',
+  HOMEDEPOT: 'HOME DEPOT',
+  LOWES: 'LOWES',
+  "LOWE'S": 'LOWES',
+  CVS: 'CVS',
+  WALGREENS: 'WALGREENS',
+  EBAY: 'EBAY',
+  PAYPAL: 'PAYPAL',
+  'RAZER GOLD': 'RAZER GOLD',
+  RAZER: 'RAZER GOLD',
+  'GREEN DOT': 'GREEN DOT',
+  GREENDOT: 'GREEN DOT',
+  VANILLA: 'VANILLA GIFT',
+  'VANILLA GIFT': 'VANILLA GIFT',
+  'VANILLA VISA': 'VISA',
+  ONEVANILLA: 'ONEVANILLA',
 };
 
-const KNOWN_TYPES = new Set(['CREDIT', 'DEBIT', 'PREPAID', 'CHARGE']);
+const KNOWN_TYPES: Record<string, string> = {
+  PREPAID: 'PREPAID',
+  GIFT: 'PREPAID',
+  GIFTCARD: 'PREPAID',
+  'GIFT CARD': 'PREPAID',
+  EGIFT: 'EGIFT',
+  'E-GIFT': 'EGIFT',
+  'E GIFT': 'EGIFT',
+  DIGITAL: 'EGIFT',
+  VIRTUAL: 'EGIFT',
+  PHYSICAL: 'PHYSICAL',
+  PLASTIC: 'PHYSICAL',
+  RELOADABLE: 'RELOADABLE',
+  RELOAD: 'RELOADABLE',
+  DEBIT: 'DEBIT',
+  CREDIT: 'CREDIT',
+};
 
-const KNOWN_LEVELS = new Set([
-  'CLASSIC',
-  'TRADITIONAL',
-  'WORLD',
-  'WORLD ELITE',
-  'PLATINUM',
-  'GOLD',
-  'SIGNATURE',
-  'INFINITE',
-  'BUSINESS',
-  'CORPORATE',
-  'COMMERCIAL',
-  'ELECTRON',
-  'STANDARD',
-  'REWARDS',
-  'BLACK',
-  'TITANIUM',
-  'PREPAID',
-  'BLUE',
-  'GREEN',
-  'CENTURION',
-  'ENHANCED',
-  'SELECT',
-  'PRIVATE',
+const CURRENCY_CODES = new Set([
+  'USD',
+  'EUR',
+  'GBP',
+  'CAD',
+  'AUD',
+  'JPY',
+  'CHF',
+  'MXN',
+  'BRL',
+  'NZD',
+  'SGD',
+  'HKD',
+  'SEK',
+  'NOK',
+  'DKK',
+  'PLN',
+  'INR',
+  'ZAR',
+  'TRY',
+  'AED',
+  'SAR',
 ]);
+
+const SYMBOL_TO_CURRENCY: Record<string, string> = {
+  $: 'USD',
+  '€': 'EUR',
+  '£': 'GBP',
+  '¥': 'JPY',
+  C$: 'CAD',
+  A$: 'AUD',
+  CA$: 'CAD',
+  AU$: 'AUD',
+  US$: 'USD',
+};
 
 const COUNTRY_ALIASES: Record<string, string> = {
   US: 'USA',
@@ -101,6 +214,7 @@ const COUNTRY_ALIASES: Record<string, string> = {
   GB: 'UK',
   GBR: 'UK',
   'UNITED KINGDOM': 'UK',
+  'GREAT BRITAIN': 'UK',
   AU: 'AU',
   AUS: 'AU',
   AUSTRALIA: 'AU',
@@ -119,124 +233,61 @@ const COUNTRY_ALIASES: Record<string, string> = {
   NL: 'NL',
   NLD: 'NL',
   NETHERLANDS: 'NL',
-  BR: 'BR',
-  BRA: 'BR',
-  BRAZIL: 'BR',
-  MX: 'MX',
-  MEX: 'MX',
-  MEXICO: 'MX',
-  JP: 'JP',
-  JPN: 'JP',
-  JAPAN: 'JP',
-  IN: 'IN',
-  IND: 'IN',
-  INDIA: 'IN',
-  PL: 'PL',
-  POL: 'PL',
   SE: 'SE',
   SWE: 'SE',
-  CH: 'CH',
-  CHE: 'CH',
-  SG: 'SG',
-  SGP: 'SG',
-  SINGAPORE: 'SG',
-  DK: 'DK',
-  DNK: 'DK',
-  DENMARK: 'DK',
+  SWEDEN: 'SE',
   NO: 'NO',
   NOR: 'NO',
   NORWAY: 'NO',
-  FI: 'FI',
-  FIN: 'FI',
-  FINLAND: 'FI',
-  IE: 'IE',
-  IRL: 'IE',
-  IRELAND: 'IE',
-  PT: 'PT',
-  PRT: 'PT',
-  PORTUGAL: 'PT',
+  DK: 'DK',
+  DNK: 'DK',
+  DENMARK: 'DK',
+  CH: 'CH',
+  CHE: 'CH',
+  SWITZERLAND: 'CH',
   BE: 'BE',
   BEL: 'BE',
   BELGIUM: 'BE',
   AT: 'AT',
   AUT: 'AT',
   AUSTRIA: 'AT',
-  NZ: 'NZ',
-  NZL: 'NZ',
-  'NEW ZEALAND': 'NZ',
-  ZA: 'ZA',
-  ZAF: 'ZA',
-  'SOUTH AFRICA': 'ZA',
-  KR: 'KR',
-  KOR: 'KR',
-  'SOUTH KOREA': 'KR',
-  CN: 'CN',
-  CHN: 'CN',
-  CHINA: 'CN',
+  IE: 'IE',
+  IRL: 'IE',
+  IRELAND: 'IE',
+  PL: 'PL',
+  POL: 'PL',
+  POLAND: 'PL',
+  PT: 'PT',
+  PRT: 'PT',
+  PORTUGAL: 'PT',
+  MX: 'MX',
+  MEX: 'MX',
+  MEXICO: 'MX',
+  BR: 'BR',
+  BRA: 'BR',
+  BRAZIL: 'BR',
+  JP: 'JP',
+  JPN: 'JP',
+  JAPAN: 'JP',
+  SG: 'SG',
+  SGP: 'SG',
+  SINGAPORE: 'SG',
   HK: 'HK',
   HKG: 'HK',
   'HONG KONG': 'HK',
-  TW: 'TW',
-  TWN: 'TW',
-  TAIWAN: 'TW',
-  TH: 'TH',
-  THA: 'TH',
-  THAILAND: 'TH',
-  PH: 'PH',
-  PHL: 'PH',
-  PHILIPPINES: 'PH',
-  MY: 'MY',
-  MYS: 'MY',
-  MALAYSIA: 'MY',
-  ID: 'ID',
-  IDN: 'ID',
-  INDONESIA: 'ID',
-  VN: 'VN',
-  VNM: 'VN',
-  VIETNAM: 'VN',
+  NZ: 'NZ',
+  NZL: 'NZ',
+  'NEW ZEALAND': 'NZ',
+  IN: 'IN',
+  IND: 'IN',
+  INDIA: 'IN',
   AE: 'AE',
   ARE: 'AE',
   UAE: 'AE',
-  SA: 'SA',
-  SAU: 'SA',
-  'SAUDI ARABIA': 'SA',
-  IL: 'IL',
-  ISR: 'IL',
-  ISRAEL: 'IL',
-  TR: 'TR',
-  TUR: 'TR',
-  TURKEY: 'TR',
-  AR: 'AR',
-  ARG: 'AR',
-  ARGENTINA: 'AR',
-  CO: 'CO',
-  COL: 'CO',
-  COLOMBIA: 'CO',
-  CL: 'CL',
-  CHL: 'CL',
-  CHILE: 'CL',
-  PE: 'PE',
-  PER: 'PE',
-  PERU: 'PE',
-  CZ: 'CZ',
-  CZE: 'CZ',
-  RO: 'RO',
-  ROU: 'RO',
-  ROMANIA: 'RO',
-  HU: 'HU',
-  HUN: 'HU',
-  GR: 'GR',
-  GRC: 'GR',
-  GREECE: 'GR',
-  UA: 'UA',
-  UKR: 'UA',
-  UKRAINE: 'UA',
-  RU: 'RU',
-  RUS: 'RU',
-  RUSSIA: 'RU',
-  SWITZERLAND: 'CH',
-  SWEDEN: 'SE',
-  POLAND: 'PL',
+  EU: 'EU',
+  EUROPE: 'EU',
+  GLOBAL: 'GLOBAL',
+  WORLDWIDE: 'GLOBAL',
 };
 
 const STATE_CODES = new Set([
@@ -245,148 +296,115 @@ const STATE_CODES = new Set([
   'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
   'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
   'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
-  'DC', 'PR',
-  'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT',
+  'DC',
 ]);
-
-const BANK_KEYWORDS_PATTERN =
-  /\b(?:BANK|BANCORP|BANCSHARES|BANC|BANCO|BANQUE|CAIXA|SPARKASSE|VOLKSBANK|RAIFFEISEN|CREDIT\s+UNION|FCU|NATIONAL\s+ASSOCIATION|NATL\s+ASSOC|N\.?A\.?|F\.?S\.?B\.?|TRUST\s+CO(?:MPANY)?|SAVINGS|FINANCIAL|FINANCE|CARD\s+SERVICES|CHASE|JPMORGAN|JP\s+MORGAN|CITI(?:BANK|CORP|GROUP)?|CAPITAL\s+ONE|WELLS\s+FARGO|BARCLAYS?|BARCLAYCARD|HSBC|BANK\s+OF\s+AMERICA|BOFA|BOA|PNC|USAA|NAVY\s+FEDERAL|PENFED|SANTANDER|LLOYDS|HALIFAX|NATWEST|NATIONWIDE|RBC|BMO|SCOTIABANK|CIBC|DESJARDINS|TD\s+BANK|ANZ|WESTPAC|COMMERZBANK|DEUTSCHE\s+BANK|BNP\s+PARIBAS|RABOBANK|NORDEA|DANSKE|SWEDBANK|REVOLUT|MONZO|STARLING|CHIME|VARO|SOFI|SYNCHRONY|COMENITY|TRUIST|BB&T|SUNTRUST|FIFTH\s+THIRD|KEYBANK|KEY\s+BANK|HUNTINGTON|CITIZENS\s+BANK|ALLY\s+BANK|SUTTON\s+BANK|STRIDE\s+BANK|METABANK|PATHWARD|GREEN\s+DOT|NETSPEND|CREDIT\s+ONE|FIRST\s+PREMIER|GOLDMAN\s+SACHS|MORGAN\s+STANLEY|CHARLES\s+SCHWAB|SCHWAB|U\.?S\.?\s*BANK|REGIONS|COMERICA|ZIONS|ARVEST|WOODFOREST|UMPQUA|M&T|MERRICK|AMERICAN\s+EXPRESS|DISCOVER\s+BANK|CORP\.?|INC\.?|LLC|LTD\.?|PLC|GMBH)\b/i;
-
-const STREET_PATTERN =
-  /^(?:\d{1,6}(?:-\d+)?\s+[A-Za-z0-9.#\-'\s]+|(?:P\.?\s*O\.?\s*Box|POB|RR|HC)\s*\d+.*)$/i;
-const STREET_SUFFIX_PATTERN =
-  /\b(?:ST|STREET|AVE|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|LN|LANE|CT|COURT|WAY|PL|PLACE|TER|TERRACE|PKWY|PARKWAY|CIR|CIRCLE|HWY|HIGHWAY|TRL|TRAIL|LOOP|PASS|PIKE|RUN|CV|COVE|ALY|ALLEY|SQ|SQUARE)\b/i;
-const UNIT_ONLY_PATTERN =
-  /^(?:APT|APARTMENT|SUITE|STE|UNIT|LOT|BLDG|BUILDING|FLOOR|FL|RM|ROOM|#)\s*[A-Z0-9-]+$/i;
-
-const CITY_PREFIX_PATTERN =
-  /^(?:NEW|SAN|SANTA|LOS|LAS|FORT|FT\.?|SAINT|ST\.?|MOUNT|MT\.?|PORT|LAKE|WEST|EAST|NORTH|SOUTH|EL|LA|DE|DES|GRAND|GREAT|LITTLE)\s+/i;
 
 const NOISE_WORDS = new Set([
-  'TRUE',
-  'FALSE',
-  'YES',
-  'NO',
-  'NULL',
-  'NONE',
-  'UNDEFINED',
-  'N/A',
-  'NA',
-  'UNKNOWN',
+  'NA', 'N/A', 'NULL', 'NONE', 'UNKNOWN', 'UNSPECIFIED', 'UNSET', '-', '--',
 ]);
 
+const ISSUED_BY_PATTERN =
+  /\b(?:BANK|BANC|BANCORP|CREDIT UNION|FINANCIAL|INCOMM|BLACKHAWK|PATHWARD|BANCORP|SUTTON|META|GREEN DOT|GIFT\s*CARD)\b/i;
+
 type HeaderField =
-  | 'pan'
+  | 'code'
   | 'bin'
   | 'last4'
-  | 'exp'
-  | 'expMonth'
-  | 'expYear'
-  | 'cvv'
-  | 'name'
-  | 'address'
+  | 'brand'
+  | 'type'
+  | 'value'
+  | 'currency'
+  | 'issuer'
+  | 'country'
   | 'city'
   | 'state'
   | 'zip'
-  | 'country'
-  | 'phone'
-  | 'email'
-  | 'ip'
-  | 'dob'
-  | 'ssn'
-  | 'ua'
-  | 'brand'
-  | 'type'
-  | 'level'
-  | 'issuer'
   | 'price'
   | 'refundable'
   | 'ignore';
 
 const HEADER_ALIASES: Record<string, HeaderField> = {
-  CARD: 'pan',
-  CARDNUMBER: 'pan',
-  CC: 'pan',
-  CCNUM: 'pan',
-  PAN: 'pan',
-  NUMBER: 'pan',
-  ACCT: 'pan',
-  ACCOUNT: 'pan',
+  CODE: 'code',
+  GIFTCODE: 'code',
+  CARD: 'code',
+  CARDNUMBER: 'code',
+  NUMBER: 'code',
+  PAN: 'code',
+  MASKED: 'code',
+  MASKEDCODE: 'code',
+  VOUCHER: 'code',
+  SERIAL: 'code',
   BIN: 'bin',
   IIN: 'bin',
+  PREFIX: 'bin',
   LAST4: 'last4',
-  EXP: 'exp',
-  EXPIRY: 'exp',
-  EXPIRATION: 'exp',
-  EXPDATE: 'exp',
-  MM: 'expMonth',
-  MONTH: 'expMonth',
-  EXPMONTH: 'expMonth',
-  YY: 'expYear',
-  YYYY: 'expYear',
-  YEAR: 'expYear',
-  EXPYEAR: 'expYear',
-  CVV: 'cvv',
-  CVC: 'cvv',
-  CVV2: 'cvv',
-  CVC2: 'cvv',
-  PIN: 'cvv',
-  NAME: 'name',
-  FULLNAME: 'name',
-  HOLDER: 'name',
-  CARDHOLDER: 'name',
-  CARDHOLDERNAME: 'name',
-  FNAME: 'name',
-  LNAME: 'name',
-  ADDRESS: 'address',
-  ADDR: 'address',
-  STREET: 'address',
-  STREETADDRESS: 'address',
+  LASTFOUR: 'last4',
+  BRAND: 'brand',
+  MERCHANT: 'brand',
+  RETAILER: 'brand',
+  STORE: 'brand',
+  NETWORK: 'brand',
+  TYPE: 'type',
+  FORMAT: 'type',
+  CARDTYPE: 'type',
+  CATEGORY: 'type',
+  VALUE: 'value',
+  FACEVALUE: 'value',
+  DENOM: 'value',
+  DENOMINATION: 'value',
+  BALANCE: 'value',
+  AMOUNT: 'value',
+  LEVEL: 'value',
+  CURRENCY: 'currency',
+  CURR: 'currency',
+  CCY: 'currency',
+  ISSUER: 'issuer',
+  PROVIDER: 'issuer',
+  BANK: 'issuer',
+  COUNTRY: 'country',
+  REGION: 'country',
+  CNTRY: 'country',
   CITY: 'city',
-  TOWN: 'city',
   STATE: 'state',
   PROVINCE: 'state',
-  REGION: 'state',
   ZIP: 'zip',
-  ZIPCODE: 'zip',
   POSTAL: 'zip',
   POSTALCODE: 'zip',
-  COUNTRY: 'country',
-  CNTRY: 'country',
-  PHONE: 'phone',
-  TEL: 'phone',
-  MOBILE: 'phone',
-  EMAIL: 'email',
-  MAIL: 'email',
-  IP: 'ip',
-  IPADDRESS: 'ip',
-  DOB: 'dob',
-  BIRTHDAY: 'dob',
-  BIRTHDATE: 'dob',
-  SSN: 'ssn',
-  SIN: 'ssn',
-  UA: 'ua',
-  USERAGENT: 'ua',
-  BRAND: 'brand',
-  NETWORK: 'brand',
-  SCHEME: 'brand',
-  TYPE: 'type',
-  CARDTYPE: 'type',
-  LEVEL: 'level',
-  TIER: 'level',
-  ISSUER: 'issuer',
-  BANK: 'issuer',
-  BANKNAME: 'issuer',
-  ISSUERBANK: 'issuer',
   PRICE: 'price',
   COST: 'price',
-  AMOUNT: 'price',
+  SALEPRICE: 'price',
   REFUNDABLE: 'refundable',
+  // Explicitly ignored sensitive/secret columns
+  PIN: 'ignore',
+  CVV: 'ignore',
+  CVC: 'ignore',
+  CVV2: 'ignore',
+  CVC2: 'ignore',
+  EXP: 'ignore',
+  EXPIRY: 'ignore',
+  EXPIRATION: 'ignore',
+  EMAIL: 'ignore',
+  PHONE: 'ignore',
+  NAME: 'ignore',
+  ADDRESS: 'ignore',
+  IP: 'ignore',
+  UA: 'ignore',
+  USERAGENT: 'ignore',
 };
+
+export function isSyntheticGiftCardPrefix(bin: string): boolean {
+  return /^900\d{3}$/.test(bin.trim());
+}
 
 export function detectBrandFromBin(binOrPan: string): string {
   const digits = binOrPan.replace(/\D/g, '');
   if (!digits) return '';
+  if (isSyntheticGiftCardPrefix(digits)) {
+    const entry = Object.entries(GIFT_CARD_PREFIXES).find(
+      ([, prefix]) => prefix === digits.slice(0, 6)
+    );
+    return entry ? entry[0] : '';
+  }
   if (/^4/.test(digits)) return 'VISA';
   if (/^(?:5[1-5]|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)/.test(digits)) {
     return 'MASTERCARD';
@@ -400,92 +418,81 @@ export function detectBrandFromBin(binOrPan: string): string {
 }
 
 export function extractPriceFromBaseName(baseName: string): string | null {
-  const usdMatch = baseName.match(/(\d+(?:\.\d{1,2})?)\s*USD\b/i);
-  if (usdMatch) {
-    const val = Number.parseFloat(usdMatch[1]);
-    if (Number.isFinite(val) && val > 0 && val <= 10000) {
-      return val.toFixed(2);
-    }
-  }
-  const dollarMatch = baseName.match(/\$\s*(\d+(?:\.\d{1,2})?)/);
-  if (dollarMatch) {
-    const val = Number.parseFloat(dollarMatch[1]);
-    if (Number.isFinite(val) && val > 0 && val <= 10000) {
-      return val.toFixed(2);
-    }
-  }
-  return null;
+  const trimmed = baseName.trim();
+  if (!trimmed) return null;
+  const match =
+    trimmed.match(/(\d+(?:\.\d{1,2})?)\s*USD\b/i) ??
+    trimmed.match(/\$\s*(\d+(?:\.\d{1,2})?)/);
+  if (!match) return null;
+  const parsed = Number.parseFloat(match[1]);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 10000) return null;
+  return parsed.toFixed(2);
 }
 
-function splitCsvLine(line: string): string[] {
-  const result: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === ',' && !inQuotes) {
-      result.push(current.trim());
-      current = '';
-    } else {
-      current += ch;
-    }
+function splitTokens(rawLine: string): string[] {
+  if (rawLine.includes('|')) {
+    return rawLine.split('|').map((t) => t.trim());
   }
-  result.push(current.trim());
-  return result;
+  if (rawLine.includes('\t')) {
+    return rawLine.split('\t').map((t) => t.trim());
+  }
+  if (rawLine.includes(';')) {
+    return rawLine.split(';').map((t) => t.trim());
+  }
+  if (rawLine.includes(',')) {
+    return rawLine.split(',').map((t) => t.trim());
+  }
+  return rawLine.split(/\s+/).map((t) => t.trim());
 }
 
-export function splitCardTokens(rawLine: string): string[] {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return [];
-
-  if (trimmed.includes('|')) {
-    return trimmed.split('|').map((t) => t.trim());
-  }
-  if (trimmed.includes('\t')) {
-    return trimmed.split('\t').map((t) => t.trim());
-  }
-  if (trimmed.includes(';')) {
-    return trimmed.split(';').map((t) => t.trim());
-  }
-  if (trimmed.includes(',')) {
-    return splitCsvLine(trimmed);
-  }
-  const colonCount = (trimmed.match(/:/g) || []).length;
-  if (colonCount >= 2 && !trimmed.includes('://')) {
-    return trimmed.split(':').map((t) => t.trim());
-  }
-  return trimmed.split(/\s+/).map((t) => t.trim());
-}
-
-function tryParsePanToken(
+/**
+ * Extracts only non-sensitive prefix (for open-loop BINs) and last 4 digits
+ * from a gift card code or masked/unmasked card token. Never returns the full code.
+ */
+function tryParseGiftCardCodeToken(
   token: string
-): { bin: string; last4: string; isFullOrMaskedPan: boolean } | null {
+): { bin: string; last4: string; isNetworkNumber: boolean } | null {
   const cleaned = token.trim();
   if (!cleaned) return null;
 
-  const maskedMatch = cleaned.match(/^(\d{6,8})[\s\-*_xX•.]+(\d{4})$/);
-  if (maskedMatch) {
+  // Masked numeric prefix + last 4 digits (e.g. 486117******0760)
+  const maskedWithPrefix = cleaned.match(/^(\d{6,8})[\s\-*_xX•.]+(\d{4})$/);
+  if (maskedWithPrefix) {
     return {
-      bin: maskedMatch[1].slice(0, 8),
-      last4: maskedMatch[2],
-      isFullOrMaskedPan: true,
+      bin: maskedWithPrefix[1].slice(0, 8),
+      last4: maskedWithPrefix[2],
+      isNetworkNumber: true,
     };
   }
 
-  if (/^[\d\s-]+$/.test(cleaned)) {
-    const digits = cleaned.replace(/\D/g, '');
-    if (digits.length >= 13 && digits.length <= 19) {
+  // Masked placeholder ending in 4 digits (e.g. XXXX-XXXX-XXXX-1234, ****9876, •••• 4321)
+  const maskedTail = cleaned.match(/^(?:[xX*•#]+[\s\-]*)+(\d{4})$/);
+  if (maskedTail) {
+    return {
+      bin: '',
+      last4: maskedTail[1],
+      isNetworkNumber: false,
+    };
+  }
+
+  // Formatted or raw digit sequence (12-19 digits) -> immediately discard middle digits
+  const digitsOnly = cleaned.replace(/[\s\-]/g, '');
+  if (/^\d{12,19}$/.test(digitsOnly)) {
+    return {
+      bin: digitsOnly.slice(0, 6),
+      last4: digitsOnly.slice(-4),
+      isNetworkNumber: true,
+    };
+  }
+
+  // Alphanumeric gift card code with dashes (only retain last 4 digits if numeric)
+  if (/^[A-Za-z0-9]{2,6}(?:-[A-Za-z0-9]{2,6}){2,4}$/.test(cleaned)) {
+    const tailMatch = cleaned.match(/(\d{4})$/);
+    if (tailMatch) {
       return {
-        bin: digits.slice(0, 6),
-        last4: digits.slice(-4),
-        isFullOrMaskedPan: true,
+        bin: '',
+        last4: tailMatch[1],
+        isNetworkNumber: false,
       };
     }
   }
@@ -493,110 +500,77 @@ function tryParsePanToken(
   return null;
 }
 
-function tryParseBrandTypeLevel(token: string): {
-  brand?: string;
-  type?: string;
-  level?: string;
-} | null {
-  const upper = token.trim().toUpperCase().replace(/[/_]+/g, ' ');
-  if (!upper) return null;
+function parseMoneyToken(
+  token: string
+): { amount: string; numeric: number; currency: string; explicitCurrency: boolean } | null {
+  const trimmed = token.trim();
+  if (!trimmed) return null;
 
-  if (KNOWN_BRANDS[upper]) {
-    return { brand: KNOWN_BRANDS[upper] };
-  }
-  if (KNOWN_TYPES.has(upper)) {
-    return { type: upper };
-  }
-  if (KNOWN_LEVELS.has(upper)) {
-    return { level: upper };
-  }
-
-  const words = upper.split(/\s+/).filter(Boolean);
-  if (words.length < 2 || words.length > 5) return null;
-
-  let brand: string | undefined;
-  let type: string | undefined;
-  const levelParts: string[] = [];
-  let matchedAny = false;
-
-  for (let i = 0; i < words.length; i += 1) {
-    const twoWords = i + 1 < words.length ? `${words[i]} ${words[i + 1]}` : '';
-    if (twoWords && KNOWN_BRANDS[twoWords]) {
-      brand = KNOWN_BRANDS[twoWords];
-      matchedAny = true;
-      i += 1;
-      continue;
-    }
-    if (twoWords && KNOWN_LEVELS.has(twoWords)) {
-      levelParts.push(twoWords);
-      matchedAny = true;
-      i += 1;
-      continue;
-    }
-    const word = words[i];
-    if (KNOWN_BRANDS[word]) {
-      brand = KNOWN_BRANDS[word];
-      matchedAny = true;
-    } else if (KNOWN_TYPES.has(word)) {
-      type = word;
-      matchedAny = true;
-    } else if (KNOWN_LEVELS.has(word)) {
-      levelParts.push(word);
-      matchedAny = true;
-    } else {
-      return null;
-    }
+  // Symbol before amount: $50, €25.00, £100, C$50
+  const symMatch = trimmed.match(/^(US\$|CA\$|AU\$|C\$|A\$|\$|€|£|¥)\s*(\d+(?:\.\d{1,2})?)$/i);
+  if (symMatch) {
+    const sym = symMatch[1].toUpperCase();
+    const numeric = Number.parseFloat(symMatch[2]);
+    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 10000) return null;
+    const currency = SYMBOL_TO_CURRENCY[sym] ?? 'USD';
+    return {
+      amount: Number.isInteger(numeric) ? `${numeric}` : numeric.toFixed(2),
+      numeric,
+      currency,
+      explicitCurrency: true,
+    };
   }
 
-  if (!matchedAny) return null;
-  return {
-    brand,
-    type,
-    level: levelParts.length > 0 ? levelParts.join(' ') : undefined,
-  };
+  // Amount followed by currency code: 50 USD, 100.00 EUR, 25GBP
+  const suffixMatch = trimmed.match(/^(\d+(?:\.\d{1,2})?)\s*([A-Z]{3})$/i);
+  if (suffixMatch) {
+    const code = suffixMatch[2].toUpperCase();
+    if (!CURRENCY_CODES.has(code)) return null;
+    const numeric = Number.parseFloat(suffixMatch[1]);
+    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 10000) return null;
+    return {
+      amount: Number.isInteger(numeric) ? `${numeric}` : numeric.toFixed(2),
+      numeric,
+      currency: code,
+      explicitCurrency: true,
+    };
+  }
+
+  // Currency code before amount: USD 50, EUR 25
+  const prefixMatch = trimmed.match(/^([A-Z]{3})\s+(\d+(?:\.\d{1,2})?)$/i);
+  if (prefixMatch) {
+    const code = prefixMatch[1].toUpperCase();
+    if (!CURRENCY_CODES.has(code)) return null;
+    const numeric = Number.parseFloat(prefixMatch[2]);
+    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 10000) return null;
+    return {
+      amount: Number.isInteger(numeric) ? `${numeric}` : numeric.toFixed(2),
+      numeric,
+      currency: code,
+      explicitCurrency: true,
+    };
+  }
+
+  return null;
 }
 
-function isExpiryToken(token: string): boolean {
-  const t = token.trim();
-  return (
-    /^(?:0?[1-9]|1[0-2])\s*[/\-]\s*(?:\d{2}|20\d{2})$/.test(t) ||
-    /^20\d{2}\s*[/\-]\s*(?:0?[1-9]|1[0-2])$/.test(t)
-  );
-}
-
-function isEmailToken(token: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(token.trim());
-}
-
-function isIpv4Token(token: string): boolean {
-  return /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/.test(
-    token.trim()
-  );
-}
-
-function isUserAgentToken(token: string): boolean {
-  return /\b(?:Mozilla\/|AppleWebKit\/|Chrome\/|Firefox\/|Safari\/|Edg\/|Opera\/)\S+/i.test(
-    token
-  );
-}
-
-function isSsnToken(token: string): boolean {
-  return /^\d{3}-\d{2}-\d{4}$/.test(token.trim());
-}
-
-function isDobToken(token: string): boolean {
-  const t = token.trim();
-  return (
-    /^(?:19[2-9]\d|20[01]\d)[/\-.](?:0?[1-9]|1[0-2])[/\-.](?:0?[1-9]|[12]\d|3[01])$/.test(
-      t
-    ) ||
-    /^(?:0?[1-9]|1[0-2])[/\-.](?:0?[1-9]|[12]\d|3[01])[/\-.](?:19[2-9]\d|20[01]\d)$/.test(
-      t
-    ) ||
-    /^(?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.](?:19[2-9]\d|20[01]\d)$/.test(
-      t
-    )
-  );
+function formatDenominationLevel(
+  faceValue: string,
+  currency: string
+): string {
+  const cleanVal = faceValue.trim();
+  const cleanCur = (currency.trim() || 'USD').toUpperCase();
+  if (!cleanVal) return 'PREPAID GIFT CARD';
+  const symbol =
+    cleanCur === 'EUR'
+      ? '€'
+      : cleanCur === 'GBP'
+        ? '£'
+        : cleanCur === 'JPY'
+          ? '¥'
+          : '$';
+  const formatted = `${symbol}${cleanVal} ${cleanCur}`;
+  return formatted.toUpperCase().slice(0, 60);
 }
 
 function isZipToken(token: string): boolean {
@@ -608,47 +582,14 @@ function isZipToken(token: string): boolean {
   );
 }
 
-function isPhoneToken(token: string): boolean {
-  const t = token.trim();
-  if (isZipToken(t) || isSsnToken(t) || isDobToken(t)) return false;
-  if (!/^[+\d\s().-]+$/.test(t)) return false;
-  const digits = t.replace(/\D/g, '');
-  return digits.length >= 10 && digits.length <= 15;
+function isExpiryToken(token: string): boolean {
+  return /^(?:0?[1-9]|1[0-2])\s*[/\-]\s*(?:20)?\d{2}$/.test(token.trim());
 }
 
-function isAddressToken(token: string): boolean {
-  const t = token.trim();
-  if (!t) return false;
-  if (UNIT_ONLY_PATTERN.test(t)) return true;
-  if (STREET_PATTERN.test(t) && /[A-Za-z]{2,}/.test(t)) return true;
-  if (STREET_SUFFIX_PATTERN.test(t) && /\d/.test(t)) return true;
-  return false;
-}
-
-function isNumericOrNonAlphabetic(token: string): boolean {
+function isNumericOrSymbolOnly(token: string): boolean {
   const t = token.trim();
   if (!t) return true;
-  if (!/[A-Za-z]/.test(t)) return true;
-  if (/^[\d\s.,%+\-/#()*]+$/.test(t)) return true;
-  return false;
-}
-
-function looksLikePersonName(token: string): boolean {
-  const t = token.trim();
-  if (!t || /\d/.test(t) || t.includes('@')) return false;
-  if (BANK_KEYWORDS_PATTERN.test(t)) return false;
-  if (CITY_PREFIX_PATTERN.test(t)) return false;
-  const words = t.split(/\s+/).filter(Boolean);
-  if (words.length < 2 || words.length > 4) return false;
-  return words.every((w) => /^[A-Za-z][A-Za-z.'-]{0,30}$/.test(w));
-}
-
-function looksLikeOrganizationOrBank(token: string): boolean {
-  const t = token.trim();
-  if (!t || isNumericOrNonAlphabetic(t)) return false;
-  if (BANK_KEYWORDS_PATTERN.test(t)) return true;
-  if (/[&,]/.test(t)) return true;
-  return false;
+  return !/[A-Za-z]/.test(t);
 }
 
 function tryDetectHeaderMapping(tokens: string[]): HeaderField[] | null {
@@ -663,7 +604,7 @@ function tryDetectHeaderMapping(tokens: string[]): HeaderField[] | null {
     const mapped = HEADER_ALIASES[normalized];
     if (mapped) {
       fields.push(mapped);
-      matchedCount += 1;
+      if (mapped !== 'ignore') matchedCount += 1;
     } else {
       fields.push('ignore');
     }
@@ -672,8 +613,60 @@ function tryDetectHeaderMapping(tokens: string[]): HeaderField[] | null {
   return matchedCount >= 3 ? fields : null;
 }
 
-function finalizeParsedDraft(
-  rawLine: string,
+function resolveBrandAlias(raw: string): { brand: string; typeHint?: string } | null {
+  const up = raw.trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!up) return null;
+
+  if (KNOWN_BRANDS[up]) {
+    const typeHint = up.includes('PREPAID')
+      ? 'PREPAID'
+      : up.includes('GIFT')
+        ? 'PREPAID'
+        : undefined;
+    return { brand: KNOWN_BRANDS[up], typeHint };
+  }
+
+  // Handle combined tokens like "VISA PREPAID $50" or "AMAZON EGIFT"
+  for (const [alias, canonical] of Object.entries(KNOWN_BRANDS)) {
+    if (up === alias) return { brand: canonical };
+    if (
+      alias.length >= 4 &&
+      up.startsWith(`${alias} `) &&
+      /(PREPAID|GIFT|EGIFT|E-GIFT|DIGITAL|PHYSICAL|RELOADABLE)/i.test(up)
+    ) {
+      const typeHint = /EGIFT|E-GIFT|DIGITAL/i.test(up)
+        ? 'EGIFT'
+        : /PHYSICAL/i.test(up)
+          ? 'PHYSICAL'
+          : /RELOAD/i.test(up)
+            ? 'RELOADABLE'
+            : 'PREPAID';
+      return { brand: canonical, typeHint };
+    }
+  }
+
+  return null;
+}
+
+function buildMaskedSummaryLine(fields: {
+  bin: string;
+  last4: string;
+  brand: string;
+  type: string;
+  level: string;
+  country: string;
+}): string {
+  const maskedId = fields.last4
+    ? fields.bin
+      ? `${fields.bin}••••${fields.last4}`
+      : `••••${fields.last4}`
+    : '••••';
+  return [maskedId, fields.brand, fields.type, fields.level, fields.country]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function finalizeGiftCardDraft(
   rowIndex: number,
   defaults: CardParseDefaults,
   fields: {
@@ -682,6 +675,8 @@ function finalizeParsedDraft(
     brand: string;
     type: string;
     level: string;
+    faceValue: string;
+    currency: string;
     issuer: string;
     country: string;
     city: string;
@@ -689,14 +684,11 @@ function finalizeParsedDraft(
     zip: string;
     pricePerCard: string;
     refundable: boolean;
-    hasEmail: boolean;
-    hasPhone: boolean;
-    hasName: boolean;
-    hasFullAddress: boolean;
-    hasDob: boolean;
-    hasSsn: boolean;
-    hasIpAddress: boolean;
-    hasUserAgent: boolean;
+    explicitBrand?: boolean;
+    explicitType?: boolean;
+    explicitLevel?: boolean;
+    explicitIssuer?: boolean;
+    explicitCountry?: boolean;
   }
 ): ParsedCardDraft {
   let {
@@ -705,6 +697,8 @@ function finalizeParsedDraft(
     brand,
     type,
     level,
+    faceValue,
+    currency,
     issuer,
     country,
     city,
@@ -712,63 +706,62 @@ function finalizeParsedDraft(
     zip,
     pricePerCard,
     refundable,
-    hasEmail,
-    hasPhone,
-    hasName,
-    hasFullAddress,
-    hasDob,
-    hasSsn,
-    hasIpAddress,
-    hasUserAgent,
   } = fields;
 
-  const explicitFields = {
-    brand: Boolean(brand),
-    type: Boolean(type),
-    level: Boolean(level),
-    issuer: Boolean(
-      issuer &&
-        !isNumericOrNonAlphabetic(issuer) &&
-        !/^\d+$/.test(issuer) &&
-        !looksLikePersonName(issuer)
-    ),
-    country: Boolean(country),
-  };
+  const hasExplicitBrand = Boolean(fields.explicitBrand ?? brand);
+  const hasExplicitType = Boolean(fields.explicitType ?? type);
+  const hasExplicitCountry = Boolean(fields.explicitCountry ?? country);
 
   if (!brand && bin) {
-    brand = detectBrandFromBin(bin) || 'VISA';
+    brand = detectBrandFromBin(bin) || 'PREPAID GIFT';
   }
   if (!brand) {
-    brand = 'VISA';
+    brand = 'PREPAID GIFT';
   }
+  brand = brand.toUpperCase().slice(0, 40);
+
+  // Assign a reserved private-range 900xxx prefix for closed-loop gift cards without a network BIN
+  if (!bin && GIFT_CARD_PREFIXES[brand]) {
+    bin = GIFT_CARD_PREFIXES[brand];
+  } else if (!bin && last4 && brand !== 'PREPAID GIFT') {
+    bin = GIFT_CARD_PREFIXES['PREPAID GIFT'];
+  }
+
   if (!type) {
-    type = 'CREDIT';
+    type = (defaults.fallbackType ?? 'PREPAID').trim().toUpperCase() || 'PREPAID';
   }
+  type = type.toUpperCase().slice(0, 40);
+
+  const hasFaceValue = Boolean(faceValue);
   if (!level) {
-    level = 'TRADITIONAL';
+    if (hasFaceValue) {
+      level = formatDenominationLevel(faceValue, currency || 'USD');
+    } else {
+      level = (defaults.fallbackLevel ?? 'GIFT CARD').trim().toUpperCase() || 'GIFT CARD';
+    }
   }
+  level = level.toUpperCase().slice(0, 60);
+
+  const isClosedLoop = isSyntheticGiftCardPrefix(bin);
+  const hasExplicitIssuer = Boolean(fields.explicitIssuer ?? (issuer || isClosedLoop));
+  if (!issuer) {
+    issuer = isClosedLoop
+      ? brand
+      : (defaults.fallbackIssuer ?? 'UNKNOWN BANK').trim() || 'UNKNOWN BANK';
+  }
+  issuer = issuer.slice(0, 160);
+
   if (!country) {
     country = (defaults.fallbackCountry ?? 'USA').trim() || 'USA';
   }
+  country = country.toUpperCase().slice(0, 40);
 
-  if (
-    !city ||
-    city === '-' ||
-    isNumericOrNonAlphabetic(city) ||
-    /^\d+$/.test(city) ||
-    isZipToken(city) ||
-    STATE_CODES.has(city.toUpperCase())
-  ) {
+  if (!city || city === '-' || isNumericOrSymbolOnly(city) || isZipToken(city)) {
     city = '-';
   }
-  if (
-    !issuer ||
-    isNumericOrNonAlphabetic(issuer) ||
-    /^\d+$/.test(issuer) ||
-    looksLikePersonName(issuer)
-  ) {
-    issuer = (defaults.fallbackIssuer ?? 'UNKNOWN BANK').trim() || 'UNKNOWN BANK';
-  }
+  city = city.slice(0, 80);
+  state = (state || '-').slice(0, 40);
+  zip = zip.slice(0, 24);
 
   const baseName = defaults.baseName.trim();
   const check = validateNewCardListingInput({
@@ -784,38 +777,58 @@ function finalizeParsedDraft(
     pricePerCard,
   });
 
+  const maskedError = check.valid
+    ? null
+    : !last4
+      ? 'Gift card code must end in 4 digits (or provide last4).'
+      : !bin
+        ? 'Provide a known gift card brand or 6–8 digit prepaid prefix.'
+        : check.message;
+
+  const redactedSummary = buildMaskedSummaryLine({
+    bin: bin.slice(0, 8),
+    last4: last4.slice(0, 4),
+    brand,
+    type,
+    level,
+    country,
+  });
+
   return {
     rowIndex,
-    rawLine,
+    rawLine: redactedSummary,
     last4: last4.slice(0, 4),
     bin: bin.slice(0, 8),
-    brand: brand.toUpperCase().slice(0, 40),
-    type: type.toUpperCase().slice(0, 40),
-    level: level.toUpperCase().slice(0, 60),
-    issuer: issuer.slice(0, 160),
-    country: country.toUpperCase().slice(0, 40),
-    city: city.slice(0, 80),
-    state: state.slice(0, 40),
-    zip: zip.slice(0, 24),
+    brand,
+    type,
+    level,
+    issuer,
+    country,
+    city,
+    state,
+    zip,
     baseName,
     pricePerCard,
     refundable,
-    hasEmail,
-    hasPhone,
-    hasName,
-    hasFullAddress,
-    hasDob,
-    hasSsn,
-    hasIpAddress,
-    hasUserAgent,
+    hasEmail: false,
+    hasPhone: false,
+    hasName: false,
+    hasFullAddress: false,
+    hasIpAddress: false,
+    hasUserAgent: false,
     valid: check.valid,
-    error: check.valid ? null : check.message,
-    explicitFields,
+    error: maskedError,
+    explicitFields: {
+      brand: hasExplicitBrand,
+      type: hasExplicitType,
+      level: Boolean(fields.explicitLevel ?? hasFaceValue),
+      issuer: hasExplicitIssuer,
+      country: hasExplicitCountry,
+    },
   };
 }
 
 function parseLineWithHeaders(
-  rawLine: string,
   tokens: string[],
   headers: HeaderField[],
   rowIndex: number,
@@ -826,6 +839,8 @@ function parseLineWithHeaders(
   let brand = '';
   let type = '';
   let level = '';
+  let faceValue = '';
+  let currency = 'USD';
   let issuer = '';
   let country = '';
   let city = '';
@@ -833,15 +848,11 @@ function parseLineWithHeaders(
   let zip = '';
   let pricePerCard = defaults.pricePerCard.trim();
   let refundable = defaults.refundable;
-
-  let hasEmail = false;
-  let hasPhone = false;
-  let hasName = false;
-  let hasFullAddress = false;
-  let hasDob = false;
-  let hasSsn = false;
-  let hasIpAddress = false;
-  let hasUserAgent = false;
+  let explicitBrand = false;
+  let explicitType = false;
+  let explicitLevel = false;
+  let explicitIssuer = false;
+  let explicitCountry = false;
 
   for (let i = 0; i < headers.length; i += 1) {
     const field = headers[i];
@@ -849,11 +860,11 @@ function parseLineWithHeaders(
     if (!val || val === '-' || NOISE_WORDS.has(val.toUpperCase())) continue;
 
     switch (field) {
-      case 'pan': {
-        const pan = tryParsePanToken(val);
-        if (pan) {
-          bin = pan.bin;
-          last4 = pan.last4;
+      case 'code': {
+        const parsed = tryParseGiftCardCodeToken(val);
+        if (parsed) {
+          if (parsed.bin) bin = parsed.bin;
+          last4 = parsed.last4;
         }
         break;
       }
@@ -868,26 +879,54 @@ function parseLineWithHeaders(
         break;
       }
       case 'brand': {
-        const btl = tryParseBrandTypeLevel(val);
-        brand = btl?.brand ?? KNOWN_BRANDS[val.toUpperCase()] ?? val.toUpperCase();
-        if (btl?.type && !type) type = btl.type;
-        if (btl?.level && !level) level = btl.level;
+        const resolved = resolveBrandAlias(val);
+        brand = resolved?.brand ?? val.toUpperCase();
+        if (resolved?.typeHint && !type) {
+          type = resolved.typeHint;
+          explicitType = true;
+        }
+        explicitBrand = true;
         break;
       }
       case 'type':
-        type = val.toUpperCase();
+        type = KNOWN_TYPES[val.toUpperCase()] ?? val.toUpperCase();
+        explicitType = true;
         break;
-      case 'level':
-        level = val.toUpperCase();
+      case 'value': {
+        const money = parseMoneyToken(val);
+        if (money) {
+          faceValue = money.amount;
+          currency = money.currency;
+          explicitLevel = true;
+        } else {
+          const num = val.replace(/[^\d.]/g, '');
+          if (num) {
+            faceValue = num;
+            explicitLevel = true;
+          } else {
+            level = val.toUpperCase();
+            explicitLevel = true;
+          }
+        }
         break;
+      }
+      case 'currency': {
+        const code = val.toUpperCase();
+        if (CURRENCY_CODES.has(code)) currency = code;
+        break;
+      }
       case 'issuer':
-        if (!isNumericOrNonAlphabetic(val)) issuer = val;
+        if (!isNumericOrSymbolOnly(val)) {
+          issuer = val;
+          explicitIssuer = true;
+        }
         break;
       case 'country':
         country = COUNTRY_ALIASES[val.toUpperCase()] ?? val.toUpperCase();
+        explicitCountry = true;
         break;
       case 'city':
-        if (!isNumericOrNonAlphabetic(val)) city = val;
+        if (!isNumericOrSymbolOnly(val)) city = val;
         break;
       case 'state':
         state = val.toUpperCase();
@@ -895,33 +934,14 @@ function parseLineWithHeaders(
       case 'zip':
         zip = val.toUpperCase();
         break;
-      case 'name':
-        if (!isNumericOrNonAlphabetic(val)) hasName = true;
-        break;
-      case 'address':
-        hasFullAddress = true;
-        break;
-      case 'phone':
-        hasPhone = true;
-        break;
-      case 'email':
-        hasEmail = true;
-        break;
-      case 'ip':
-        hasIpAddress = true;
-        break;
-      case 'dob':
-        hasDob = true;
-        break;
-      case 'ssn':
-        hasSsn = true;
-        break;
-      case 'ua':
-        hasUserAgent = true;
-        break;
       case 'price': {
-        const num = val.replace(/[^\d.]/g, '');
-        if (num) pricePerCard = num;
+        const money = parseMoneyToken(val);
+        if (money) {
+          pricePerCard = money.numeric.toFixed(2);
+        } else {
+          const num = val.replace(/[^\d.]/g, '');
+          if (num) pricePerCard = num;
+        }
         break;
       }
       case 'refundable':
@@ -932,12 +952,14 @@ function parseLineWithHeaders(
     }
   }
 
-  return finalizeParsedDraft(rawLine, rowIndex, defaults, {
+  return finalizeGiftCardDraft(rowIndex, defaults, {
     last4,
     bin,
     brand,
     type,
     level,
+    faceValue,
+    currency,
     issuer,
     country,
     city,
@@ -945,14 +967,11 @@ function parseLineWithHeaders(
     zip,
     pricePerCard,
     refundable,
-    hasEmail,
-    hasPhone,
-    hasName,
-    hasFullAddress,
-    hasDob,
-    hasSsn,
-    hasIpAddress,
-    hasUserAgent,
+    explicitBrand,
+    explicitType,
+    explicitLevel,
+    explicitIssuer,
+    explicitCountry,
   });
 }
 
@@ -961,13 +980,15 @@ export function parseCardLine(
   rowIndex: number,
   defaults: CardParseDefaults
 ): ParsedCardDraft {
-  const tokens = splitCardTokens(rawLine);
+  const tokens = splitTokens(rawLine);
 
   let last4 = '';
   let bin = '';
   let brand = '';
   let type = '';
   let level = '';
+  let faceValue = '';
+  let currency = 'USD';
   let issuer = '';
   let country = '';
   let city = '';
@@ -976,28 +997,15 @@ export function parseCardLine(
   let pricePerCard = defaults.pricePerCard.trim();
   let refundable = defaults.refundable;
 
-  let hasEmail = false;
-  let hasPhone = false;
-  let hasName = false;
-  let hasFullAddress = false;
-  let hasDob = false;
-  let hasSsn = false;
-  let hasIpAddress = false;
-  let hasUserAgent = false;
+  let explicitBrand = false;
+  let explicitType = false;
+  let explicitLevel = false;
+  let explicitIssuer = false;
+  let explicitCountry = false;
+  let explicitPrice = false;
+  let codeMatched = false;
 
-  let panMatched = false;
-  let panIndex = -1;
-  let addressTokenIndex = -1;
-  let locationTokenIndex = -1;
-  const unclassified: { index: number; value: string }[] = [];
-
-  const hasExplicitUsToken = tokens.some((t) =>
-    /^(US|USA|UNITED STATES|UNITED STATES OF AMERICA)$/i.test(t.trim())
-  );
-  const hasExplicitNonUsCountryName = tokens.some((t) => {
-    const up = t.trim().toUpperCase();
-    return up.length > 2 && Boolean(COUNTRY_ALIASES[up]) && COUNTRY_ALIASES[up] !== 'USA';
-  });
+  const moneyTokens: { amount: string; numeric: number; currency: string }[] = [];
 
   for (let idx = 0; idx < tokens.length; idx += 1) {
     const token = tokens[idx];
@@ -1005,15 +1013,29 @@ export function parseCardLine(
       continue;
     }
 
-    // Explicit KEY: VALUE or KEY=VALUE
+    // 1. Key-value pairs (ignore secret keys like PIN/CVV/EXP/EMAIL/PHONE/ADDRESS/IP/UA)
     const kvMatch = token.match(
-      /^(BIN|LAST4|BRAND|TYPE|LEVEL|ISSUER|BANK|COUNTRY|CITY|STATE|ZIP|POSTAL|PRICE|DOB|SSN|IP|UA|USER[-_\s]?AGENT|EMAIL|PHONE|NAME|ADDRESS|ADDR|REFUNDABLE)\s*[:=]\s*(.+)$/i
+      /^(CODE|GIFTCODE|NUMBER|CARD|MASKED|BIN|PREFIX|LAST4|BRAND|MERCHANT|RETAILER|STORE|TYPE|FORMAT|VALUE|DENOM|DENOMINATION|BALANCE|FACEVALUE|LEVEL|CURRENCY|CURR|ISSUER|PROVIDER|BANK|COUNTRY|REGION|CITY|STATE|ZIP|POSTAL|PRICE|COST|REFUNDABLE|PIN|CVV|CVC|CVV2|CVC2|EXP|EXPIRY|EXPIRATION|EMAIL|PHONE|NAME|ADDRESS|ADDR|IP|UA|USER[-_\s]?AGENT)\s*[:=]\s*(.+)$/i
     );
     if (kvMatch) {
       const key = kvMatch[1].toUpperCase().replace(/[\s_-]+/g, '');
       const val = kvMatch[2].trim();
       switch (key) {
-        case 'BIN': {
+        case 'CODE':
+        case 'GIFTCODE':
+        case 'NUMBER':
+        case 'CARD':
+        case 'MASKED': {
+          const parsed = tryParseGiftCardCodeToken(val);
+          if (parsed) {
+            if (parsed.bin) bin = parsed.bin;
+            last4 = parsed.last4;
+            codeMatched = true;
+          }
+          break;
+        }
+        case 'BIN':
+        case 'PREFIX': {
           const digits = val.replace(/\D/g, '');
           if (digits.length >= 6) bin = digits.slice(0, 8);
           break;
@@ -1024,336 +1046,224 @@ export function parseCardLine(
           break;
         }
         case 'BRAND':
-          brand = KNOWN_BRANDS[val.toUpperCase()] ?? val.toUpperCase();
+        case 'MERCHANT':
+        case 'RETAILER':
+        case 'STORE': {
+          const resolved = resolveBrandAlias(val);
+          brand = resolved?.brand ?? val.toUpperCase();
+          if (resolved?.typeHint && !type) {
+            type = resolved.typeHint;
+            explicitType = true;
+          }
+          explicitBrand = true;
           break;
+        }
         case 'TYPE':
-          type = val.toUpperCase();
+        case 'FORMAT':
+          type = KNOWN_TYPES[val.toUpperCase()] ?? val.toUpperCase();
+          explicitType = true;
           break;
-        case 'LEVEL':
-          level = val.toUpperCase();
+        case 'VALUE':
+        case 'DENOM':
+        case 'DENOMINATION':
+        case 'BALANCE':
+        case 'FACEVALUE':
+        case 'LEVEL': {
+          const money = parseMoneyToken(val);
+          if (money) {
+            faceValue = money.amount;
+            currency = money.currency;
+          } else {
+            const num = val.replace(/[^\d.]/g, '');
+            if (num) faceValue = num;
+            else level = val.toUpperCase();
+          }
+          explicitLevel = true;
           break;
+        }
+        case 'CURRENCY':
+        case 'CURR': {
+          const code = val.toUpperCase();
+          if (CURRENCY_CODES.has(code)) currency = code;
+          break;
+        }
         case 'ISSUER':
+        case 'PROVIDER':
         case 'BANK':
-          if (!isNumericOrNonAlphabetic(val)) issuer = val;
+          if (!isNumericOrSymbolOnly(val)) {
+            issuer = val;
+            explicitIssuer = true;
+          }
           break;
         case 'COUNTRY':
+        case 'REGION':
           country = COUNTRY_ALIASES[val.toUpperCase()] ?? val.toUpperCase();
-          locationTokenIndex = idx;
+          explicitCountry = true;
           break;
         case 'CITY':
-          if (!isNumericOrNonAlphabetic(val)) city = val;
-          locationTokenIndex = idx;
+          if (!isNumericOrSymbolOnly(val)) city = val;
           break;
         case 'STATE':
           state = val.toUpperCase();
-          locationTokenIndex = idx;
           break;
         case 'ZIP':
         case 'POSTAL':
           zip = val.toUpperCase();
-          locationTokenIndex = idx;
           break;
-        case 'PRICE': {
-          const num = val.replace(/[^\d.]/g, '');
-          if (num) pricePerCard = num;
-          break;
-        }
-        case 'DOB':
-          if (val) hasDob = true;
-          break;
-        case 'SSN':
-          if (val) hasSsn = true;
-          break;
-        case 'IP':
-          if (val) hasIpAddress = true;
-          break;
-        case 'UA':
-        case 'USERAGENT':
-          if (val) hasUserAgent = true;
-          break;
-        case 'EMAIL':
-          if (val) hasEmail = true;
-          break;
-        case 'PHONE':
-          if (val) hasPhone = true;
-          break;
-        case 'NAME':
-          if (val && !isNumericOrNonAlphabetic(val)) hasName = true;
-          break;
-        case 'ADDRESS':
-        case 'ADDR':
-          if (val) {
-            hasFullAddress = true;
-            addressTokenIndex = idx;
+        case 'PRICE':
+        case 'COST': {
+          const money = parseMoneyToken(val);
+          if (money) {
+            pricePerCard = money.numeric.toFixed(2);
+            explicitPrice = true;
+          } else {
+            const num = val.replace(/[^\d.]/g, '');
+            if (num) {
+              pricePerCard = num;
+              explicitPrice = true;
+            }
           }
           break;
+        }
         case 'REFUNDABLE':
           refundable = !/^(false|no|0|non-refundable)$/i.test(val);
           break;
         default:
+          // Sensitive keys (PIN, CVV, EXP, EMAIL, PHONE, NAME, ADDRESS, IP, UA) are discarded
           break;
       }
       continue;
     }
 
-    // 1. PAN or masked PAN
-    const pan = tryParsePanToken(token);
-    if (pan && !panMatched) {
-      bin = pan.bin;
-      last4 = pan.last4;
-      panMatched = true;
-      panIndex = idx;
-      continue;
-    }
-
-    // 2. Email / IP / User-Agent / SSN / DOB
-    if (isEmailToken(token)) {
-      hasEmail = true;
-      continue;
-    }
-    if (isIpv4Token(token)) {
-      hasIpAddress = true;
-      continue;
-    }
-    if (isUserAgentToken(token)) {
-      hasUserAgent = true;
-      continue;
-    }
-    if (isSsnToken(token)) {
-      hasSsn = true;
-      continue;
-    }
-    if (isDobToken(token)) {
-      hasDob = true;
-      continue;
-    }
-
-    // 3. Combined or split expiry tokens & CVV immediately after PAN
-    if (isExpiryToken(token)) {
-      continue;
-    }
-    if (panIndex !== -1 && idx > panIndex && idx <= panIndex + 4) {
-      if (
-        /^(?:0?[1-9]|1[0-2])$/.test(token) ||
-        /^(?:2[0-9]|3[0-9]|4[0-9])$/.test(token) ||
-        /^20[2-4]\d$/.test(token) ||
-        /^\d{3,4}$/.test(token)
-      ) {
+    // 2. Masked or unmasked gift card code / open-loop number (immediately masked to prefix + last4)
+    if (!codeMatched) {
+      const parsedCode = tryParseGiftCardCodeToken(token);
+      if (parsedCode) {
+        if (parsedCode.bin) bin = parsedCode.bin;
+        last4 = parsedCode.last4;
+        codeMatched = true;
         continue;
       }
     }
 
-    // 4. Explicit price tag ($1.35 or 1.35USD)
-    const explicitPriceMatch = token.match(
-      /^(?:\$\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*USD)$/i
-    );
-    if (explicitPriceMatch) {
-      const p = explicitPriceMatch[1] || explicitPriceMatch[2];
-      const num = Number.parseFloat(p);
-      if (Number.isFinite(num) && num > 0 && num <= 10000) {
-        pricePerCard = num.toFixed(2);
-      }
+    // 3. Drop expiry tokens & short numeric PIN/CVV tokens immediately
+    if (isExpiryToken(token)) {
       continue;
     }
 
-    // 5. Refundable flag keyword
-    if (/^(?:REFUNDABLE)$/i.test(token)) {
+    // 4. Monetary denomination / price tokens ($50, €25, 100 USD, etc.)
+    const money = parseMoneyToken(token);
+    if (money) {
+      moneyTokens.push(money);
+      continue;
+    }
+
+    // 5. Currency code token (USD, EUR, GBP, etc.)
+    const upper = token.toUpperCase().replace(/\s+/g, ' ');
+    if (CURRENCY_CODES.has(upper)) {
+      currency = upper;
+      continue;
+    }
+
+    // 6. Refundable flag keyword
+    if (/^REFUNDABLE$/i.test(upper)) {
       refundable = true;
       continue;
     }
-    if (/^(?:NON-REFUNDABLE|NO\s*REFUND)$/i.test(token)) {
+    if (/^(?:NON-?REFUNDABLE|FINAL\s*SALE)$/i.test(upper)) {
       refundable = false;
       continue;
     }
 
-    // 6. Brand / Type / Level
-    const btl = tryParseBrandTypeLevel(token);
-    if (btl) {
-      if (btl.brand && !brand) brand = btl.brand;
-      if (btl.type && !type) type = btl.type;
-      if (btl.level && !level) level = btl.level;
-      continue;
-    }
-
-    // Also check if token matches known levels or types directly
-    const upperTokenClean = token.trim().toUpperCase();
-    if (KNOWN_TYPES.has(upperTokenClean) && !type) {
-      type = upperTokenClean;
-      continue;
-    }
-    if (KNOWN_LEVELS.has(upperTokenClean) && !level) {
-      level = upperTokenClean;
-      continue;
-    }
-
-    // 7. Standalone BIN (6-8 digits) or Last4 (4 digits) when PAN wasn't already parsed
-    if (/^\d{6,8}$/.test(token)) {
-      if (!bin) bin = token;
-      continue;
-    }
-    if (/^\d{4}$/.test(token)) {
-      if (!panMatched && !last4 && !/^20\d{2}$/.test(token)) {
-        last4 = token;
+    // 7. Gift card brand / merchant
+    if (!brand) {
+      const resolvedBrand = resolveBrandAlias(token);
+      if (resolvedBrand) {
+        brand = resolvedBrand.brand;
+        explicitBrand = true;
+        if (resolvedBrand.typeHint && !type) {
+          type = resolvedBrand.typeHint;
+          explicitType = true;
+        }
+        continue;
       }
-      continue;
-    }
-    if (/^\d{3}$/.test(token)) {
-      continue;
     }
 
-    // 8. Combined "City, ST 12345" inside a single pipe/tab token
-    const cityStateZipMatch = token.match(
-      /^([A-Za-z][A-Za-z .'-]{1,60}),\s*([A-Z]{2})(?:\s+(\d{5}(?:-\d{4})?))?$/
-    );
-    if (cityStateZipMatch && STATE_CODES.has(cityStateZipMatch[2].toUpperCase())) {
-      if (!city) city = cityStateZipMatch[1].trim();
-      if (!state) state = cityStateZipMatch[2].toUpperCase();
-      if (cityStateZipMatch[3] && !zip) zip = cityStateZipMatch[3];
-      locationTokenIndex = idx;
+    // 8. Card format/type (PREPAID, EGIFT, PHYSICAL, RELOADABLE)
+    if (!type && KNOWN_TYPES[upper]) {
+      type = KNOWN_TYPES[upper];
+      explicitType = true;
       continue;
     }
 
-    // 9. ZIP / Postal code
-    if (isZipToken(token)) {
-      if (!zip) zip = token.toUpperCase();
-      locationTokenIndex = idx;
+    // 9. Country / Region
+    if (!country && COUNTRY_ALIASES[upper]) {
+      // Do not misread 2-letter US state codes as countries if US is present
+      const isAmbiguousState = STATE_CODES.has(upper) && upper !== 'CA';
+      if (!isAmbiguousState || tokens.every((t) => !isZipToken(t))) {
+        country = COUNTRY_ALIASES[upper];
+        explicitCountry = true;
+        continue;
+      }
+    }
+
+    // 10. US State code & ZIP
+    if (!state && STATE_CODES.has(upper)) {
+      state = upper;
+      continue;
+    }
+    if (!zip && isZipToken(token)) {
+      zip = upper;
       continue;
     }
 
-    // 10. Phone
-    if (isPhoneToken(token)) {
-      hasPhone = true;
+    // 11. Ignore numeric-only or email/IP/UA tokens so they never pollute brand/issuer/city
+    if (
+      isNumericOrSymbolOnly(token) ||
+      token.includes('@') ||
+      /\b(?:Mozilla\/|Chrome\/|Safari\/|Firefox\/)/i.test(token) ||
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(token)
+    ) {
       continue;
     }
 
-    // 11. Any remaining numeric/symbol-only token (counts, IDs, stray MM/YY, etc.) must NOT become City/Name/Issuer
-    if (isNumericOrNonAlphabetic(token)) {
-      continue;
-    }
-
-    // 12. Country (avoid stealing ambiguous 2-letter US state codes like CO, DE, IN, CA in US lines)
-    const upperToken = token.toUpperCase();
-    const isNextTokenUsZip =
-      idx + 1 < tokens.length &&
-      /^\d{5}(?:-\d{4})?$/.test(tokens[idx + 1].trim());
-    const preferUsState =
-      !state &&
-      upperToken.length === 2 &&
-      STATE_CODES.has(upperToken) &&
-      (hasExplicitUsToken || (isNextTokenUsZip && !hasExplicitNonUsCountryName));
-
-    if (COUNTRY_ALIASES[upperToken] && !country && !preferUsState) {
-      country = COUNTRY_ALIASES[upperToken];
-      locationTokenIndex = idx;
-      continue;
-    }
-
-    // 13. 2-letter State
-    if (STATE_CODES.has(upperToken) && !state) {
-      state = upperToken;
-      locationTokenIndex = idx;
-      continue;
-    }
-
-    // 14. Street Address or Apt/Suite
-    if (isAddressToken(token)) {
-      hasFullAddress = true;
-      addressTokenIndex = idx;
-      continue;
-    }
-
-    // 15. Bank / Issuer keyword match
-    if (BANK_KEYWORDS_PATTERN.test(token) && !issuer) {
+    // 12. Explicit issuer / program manager keyword
+    if (!issuer && ISSUED_BY_PATTERN.test(token)) {
       issuer = token;
-      continue;
-    }
-
-    unclassified.push({ index: idx, value: token });
-  }
-
-  // Resolve unclassified alphabetic tokens (Name, City, trailing Issuer) cleanly:
-  // 1) Never assign pure numbers (already filtered above).
-  // 2) Never put a cardholder name under Issuer.
-  const consumed = new Set<number>();
-
-  // First, mark cardholder name(s) that appear before the street address
-  if (addressTokenIndex !== -1) {
-    for (const item of unclassified) {
-      if (item.index < addressTokenIndex) {
-        hasName = true;
-        consumed.add(item.index);
-      }
-    }
-  } else if (locationTokenIndex !== -1) {
-    const beforeLocation = unclassified.filter(
-      (item) => item.index < locationTokenIndex
-    );
-    if (beforeLocation.length >= 2) {
-      // Earliest item(s) before location are cardholder name; the item immediately before State/ZIP/Country is City
-      for (let i = 0; i < beforeLocation.length - 1; i += 1) {
-        hasName = true;
-        consumed.add(beforeLocation[i].index);
-      }
+      explicitIssuer = true;
     }
   }
 
-  // Next, pick City (between address and location, or closest immediately before location, or right after address)
-  if (!city) {
-    const cityCandidates = unclassified.filter((item) => !consumed.has(item.index));
-    let picked: { index: number; value: string } | undefined;
-
-    if (locationTokenIndex !== -1) {
-      const beforeLocation = cityCandidates.filter(
-        (item) =>
-          item.index < locationTokenIndex &&
-          (addressTokenIndex === -1 || item.index > addressTokenIndex)
-      );
-      if (beforeLocation.length > 0) {
-        picked = beforeLocation[beforeLocation.length - 1];
-      }
-    } else if (addressTokenIndex !== -1) {
-      picked = cityCandidates.find((item) => item.index > addressTokenIndex);
+  // Assign face value & sale price cleanly from monetary tokens
+  if (moneyTokens.length === 1) {
+    if (!faceValue && !explicitLevel) {
+      faceValue = moneyTokens[0].amount;
+      currency = moneyTokens[0].currency;
+      explicitLevel = true;
+    } else if (!explicitPrice) {
+      pricePerCard = moneyTokens[0].numeric.toFixed(2);
     }
-
-    if (picked) {
-      city = picked.value;
-      consumed.add(picked.index);
+  } else if (moneyTokens.length >= 2) {
+    // Larger amount is face value (denomination); smaller amount is sale price
+    const sorted = [...moneyTokens].sort((a, b) => b.numeric - a.numeric);
+    if (!faceValue && !explicitLevel) {
+      faceValue = sorted[0].amount;
+      currency = sorted[0].currency;
+      explicitLevel = true;
+    }
+    if (!explicitPrice) {
+      pricePerCard = sorted[sorted.length - 1].numeric.toFixed(2);
     }
   }
 
-  // If Name is still unset, consume remaining person-like names
-  for (const item of unclassified) {
-    if (consumed.has(item.index)) continue;
-    if (!hasName && looksLikePersonName(item.value)) {
-      hasName = true;
-      consumed.add(item.index);
-    }
-  }
-
-  // Only promote an unconsumed token to Issuer if it explicitly looks like a bank/org
-  // OR sits AFTER location metadata and does NOT look like a person's name.
-  if (!issuer) {
-    for (const item of unclassified) {
-      if (consumed.has(item.index)) continue;
-      const isTrailingBankSlot =
-        locationTokenIndex !== -1 && item.index > locationTokenIndex;
-      if (
-        looksLikeOrganizationOrBank(item.value) ||
-        (isTrailingBankSlot && !looksLikePersonName(item.value))
-      ) {
-        issuer = item.value;
-        consumed.add(item.index);
-        break;
-      }
-    }
-  }
-
-  return finalizeParsedDraft(rawLine, rowIndex, defaults, {
+  return finalizeGiftCardDraft(rowIndex, defaults, {
     last4,
     bin,
     brand,
     type,
     level,
+    faceValue,
+    currency,
     issuer,
     country,
     city,
@@ -1361,14 +1271,11 @@ export function parseCardLine(
     zip,
     pricePerCard,
     refundable,
-    hasEmail,
-    hasPhone,
-    hasName,
-    hasFullAddress,
-    hasDob,
-    hasSsn,
-    hasIpAddress,
-    hasUserAgent,
+    explicitBrand,
+    explicitType,
+    explicitLevel,
+    explicitIssuer,
+    explicitCountry,
   });
 }
 
@@ -1405,17 +1312,11 @@ export function parseBulkCardsInput(
 
   if (lines.length === 0) return [];
 
-  const firstTokens = splitCardTokens(lines[0]);
+  const firstTokens = splitTokens(lines[0]);
   const headerMapping = tryDetectHeaderMapping(firstTokens);
   if (headerMapping) {
     return lines.slice(1).map((line, idx) =>
-      parseLineWithHeaders(
-        line,
-        splitCardTokens(line),
-        headerMapping,
-        idx + 1,
-        defaults
-      )
+      parseLineWithHeaders(splitTokens(line), headerMapping, idx + 1, defaults)
     );
   }
 

@@ -978,8 +978,6 @@ var SCHEMA_STATEMENTS = [
     has_phone BOOLEAN NOT NULL DEFAULT FALSE,
     has_name BOOLEAN NOT NULL DEFAULT FALSE,
     has_full_address BOOLEAN NOT NULL DEFAULT FALSE,
-    has_dob BOOLEAN NOT NULL DEFAULT FALSE,
-    has_ssn BOOLEAN NOT NULL DEFAULT FALSE,
     has_ip_address BOOLEAN NOT NULL DEFAULT FALSE,
     has_user_agent BOOLEAN NOT NULL DEFAULT FALSE,
     status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'sold')),
@@ -1150,6 +1148,234 @@ function shouldUseSsl(connectionString) {
     return true;
   }
 }
+function getPoolerInfo() {
+  const url = getDatabaseUrl();
+  if (!isDatabaseConfigured()) {
+    return { poolerMode: "none", autoSwitchedToTransactionPooler: false };
+  }
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port || "5432";
+    const keepSession = process.env.DATABASE_KEEP_SESSION_POOLER?.toLowerCase() === "true";
+    if (host.endsWith(".pooler.supabase.com")) {
+      if (port === "6543") {
+        return { poolerMode: "transaction", autoSwitchedToTransactionPooler: false };
+      }
+      if (port === "5432" && !keepSession) {
+        return { poolerMode: "transaction", autoSwitchedToTransactionPooler: true };
+      }
+      return { poolerMode: "session", autoSwitchedToTransactionPooler: false };
+    }
+    if (host.endsWith(".supabase.co")) {
+      return { poolerMode: "direct", autoSwitchedToTransactionPooler: false };
+    }
+    return { poolerMode: "other", autoSwitchedToTransactionPooler: false };
+  } catch {
+    return { poolerMode: "other", autoSwitchedToTransactionPooler: false };
+  }
+}
+function normalizeConnectionString(rawUrl, useSsl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (useSsl) {
+      parsed.searchParams.delete("sslmode");
+      parsed.searchParams.delete("sslrootcert");
+      parsed.searchParams.delete("sslcert");
+      parsed.searchParams.delete("sslkey");
+    }
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port || "5432";
+    const keepSession = process.env.DATABASE_KEEP_SESSION_POOLER?.toLowerCase() === "true";
+    if (host.endsWith(".pooler.supabase.com") && port === "5432" && !keepSession) {
+      parsed.port = "6543";
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+function unwrapPgError(err) {
+  const queue = [err];
+  const visited = /* @__PURE__ */ new Set();
+  const rawCodes = [];
+  const messages = [];
+  while (queue.length > 0 && visited.size < 16) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object") continue;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    if (typeof current.code === "string" && current.code && !rawCodes.includes(current.code)) {
+      rawCodes.push(current.code);
+    }
+    if (typeof current.message === "string" && current.message.trim()) {
+      messages.push(current.message.trim());
+    }
+    if (current.cause) {
+      queue.push(current.cause);
+    }
+    if (Array.isArray(current.errors)) {
+      for (const child of current.errors) {
+        queue.push(child);
+      }
+    }
+  }
+  return {
+    code: rawCodes[0] || "",
+    message: messages.join(" | "),
+    rawCodes
+  };
+}
+function isTransientConnectionError(err) {
+  const { rawCodes, message } = unwrapPgError(err);
+  if (rawCodes.some(
+    (code) => code === "ECONNRESET" || code === "ETIMEDOUT" || code === "EPIPE" || code === "57P01" || code === "57P02" || code === "57P03" || code === "53300" || code === "08006" || code === "08003" || code === "08001"
+  )) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return lower.includes("connection terminated") || lower.includes("timeout expired") || lower.includes("maxclientsinsessionmode") || lower.includes("max clients reached");
+}
+function classifyDatabaseError(err) {
+  const { rawCodes, message } = unwrapPgError(err);
+  const lower = message.toLowerCase();
+  const hasCode = (target) => rawCodes.includes(target);
+  if (hasCode("DB_NOT_CONFIGURED")) {
+    return {
+      status: 503,
+      code: "DB_NOT_CONFIGURED",
+      message: "Supabase database is not configured yet. Set DATABASE_URL in your environment variables."
+    };
+  }
+  if (hasCode("DB_CONFIG_INVALID")) {
+    return {
+      status: 503,
+      code: "DB_CONFIG_INVALID",
+      message: "DATABASE_URL format is invalid. Check your Supabase connection string (URL-encode special characters in the password)."
+    };
+  }
+  if (hasCode("XX000") && (lower.includes("tenant or user not found") || lower.includes("no such user"))) {
+    return {
+      status: 503,
+      code: "DB_TENANT_NOT_FOUND",
+      message: "Supabase pooler rejected the project user. Copy the exact Transaction Pooler URI from Supabase (username must be postgres.<project-ref>)."
+    };
+  }
+  if (lower.includes("tenant or user not found")) {
+    return {
+      status: 503,
+      code: "DB_TENANT_NOT_FOUND",
+      message: "Supabase pooler rejected the project user. Copy the exact Transaction Pooler URI from Supabase (username must be postgres.<project-ref>)."
+    };
+  }
+  if (hasCode("SELF_SIGNED_CERT_IN_CHAIN") || hasCode("DEPTH_ZERO_SELF_SIGNED_CERT") || hasCode("UNABLE_TO_VERIFY_LEAF_SIGNATURE") || hasCode("UNABLE_TO_GET_ISSUER_CERT_LOCALLY") || hasCode("ERR_TLS_CERT_ALTNAME_INVALID") || hasCode("CERT_HAS_EXPIRED") || lower.includes("self-signed certificate") || lower.includes("does not support ssl")) {
+    return {
+      status: 503,
+      code: "DB_SSL_ERROR",
+      message: "Database SSL verification failed. Check DATABASE_URL (remove sslmode=verify-full) or set DATABASE_SSL=false for local databases."
+    };
+  }
+  if (hasCode("28P01") || hasCode("28000") || hasCode("08P01") || lower.includes("password authentication failed") || lower.includes("client password must be a string") || lower.includes("sasl") || lower.includes("no pg_hba.conf entry")) {
+    return {
+      status: 503,
+      code: "DB_AUTH_FAILED",
+      message: "Database authentication failed. Check the password in DATABASE_URL (URL-encode special characters)."
+    };
+  }
+  if (hasCode("ENETUNREACH") || hasCode("EHOSTUNREACH") || hasCode("EADDRNOTAVAIL") || hasCode("ENOTFOUND") || hasCode("EAI_AGAIN") || lower.includes("getaddrinfo")) {
+    return {
+      status: 503,
+      code: "DB_UNREACHABLE",
+      message: "Database host is unreachable. Use the Supabase Transaction Pooler URL (pooler.supabase.com:6543), not the direct IPv6 host."
+    };
+  }
+  if (hasCode("53300") || lower.includes("maxclientsinsessionmode") || lower.includes("max clients reached") || lower.includes("too many clients")) {
+    return {
+      status: 503,
+      code: "DB_POOL_LIMIT",
+      message: "Supabase connection limit reached. Switch DATABASE_URL to the Transaction Pooler URL (port 6543)."
+    };
+  }
+  if (hasCode("ECONNREFUSED") || hasCode("ETIMEDOUT") || lower.includes("timeout expired") || lower.includes("connection timeout")) {
+    return {
+      status: 503,
+      code: "DB_TIMEOUT",
+      message: "Unable to reach the Supabase database (connection timed out). Confirm the project is active and DATABASE_URL uses the pooler URI."
+    };
+  }
+  if (hasCode("ECONNRESET") || hasCode("EPIPE") || hasCode("08001") || hasCode("08003") || hasCode("08006") || hasCode("57P01") || hasCode("57P02") || hasCode("57P03") || lower.includes("connection terminated")) {
+    return {
+      status: 503,
+      code: "DB_CONNECTION_LOST",
+      message: "Database connection was dropped by Supabase. Confirm the project is active and switch DATABASE_URL to the Transaction Pooler URL (port 6543)."
+    };
+  }
+  if (hasCode("3D000")) {
+    return {
+      status: 503,
+      code: "DB_NOT_FOUND",
+      message: "Configured PostgreSQL database does not exist. Check DATABASE_URL."
+    };
+  }
+  if (hasCode("42P01")) {
+    return {
+      status: 503,
+      code: "DB_SCHEMA_MISSING",
+      message: "Database tables are missing. Run supabase/schema.sql in Supabase SQL Editor."
+    };
+  }
+  if (hasCode("42703") || hasCode("42883") || hasCode("42704")) {
+    return {
+      status: 503,
+      code: "DB_SCHEMA_OUTDATED",
+      message: "Database schema is out of date. Re-run supabase/schema.sql in Supabase SQL Editor."
+    };
+  }
+  if (hasCode("42501")) {
+    return {
+      status: 503,
+      code: "DB_PERMISSION_DENIED",
+      message: "Database user lacks permission for this operation. Check DATABASE_URL."
+    };
+  }
+  if (hasCode("XX000")) {
+    return {
+      status: 503,
+      code: "DB_SERVER_ERROR",
+      message: "Supabase returned a database configuration error. Verify your DATABASE_URL Transaction Pooler URI and project status."
+    };
+  }
+  return null;
+}
+async function probeDatabase() {
+  if (!isDatabaseConfigured()) {
+    return {
+      reachable: false,
+      errorCode: "DB_NOT_CONFIGURED",
+      errorMessage: "Supabase database is not configured yet. Set DATABASE_URL in your environment variables."
+    };
+  }
+  try {
+    await query("SELECT 1 FROM users LIMIT 1");
+    return { reachable: true };
+  } catch (err) {
+    const classified = classifyDatabaseError(err);
+    if (classified) {
+      return {
+        reachable: false,
+        errorCode: classified.code,
+        errorMessage: classified.message
+      };
+    }
+    const { code } = unwrapPgError(err);
+    const safeCode = /^[A-Za-z0-9_]{2,32}$/.test(code) ? code : void 0;
+    return {
+      reachable: false,
+      errorCode: "DB_UNKNOWN_ERROR",
+      ...safeCode ? { pgCode: safeCode } : {}
+    };
+  }
+}
 function getPool() {
   const url = getDatabaseUrl();
   if (!isDatabaseConfigured()) {
@@ -1166,13 +1392,19 @@ function getPool() {
     }
     poolUrl = url;
     schemaReadyPromise = null;
+    const useSsl = shouldUseSsl(url);
+    const normalizedUrl = normalizeConnectionString(url, useSsl);
+    const isServerless = Boolean(process.env.VERCEL);
     try {
       pool = new Pool({
-        connectionString: url,
-        ssl: shouldUseSsl(url) ? { rejectUnauthorized: false } : void 0,
-        max: Number(process.env.DATABASE_POOL_MAX) || 10,
-        idleTimeoutMillis: 3e4,
-        connectionTimeoutMillis: 1e4
+        connectionString: normalizedUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : void 0,
+        max: Number(process.env.DATABASE_POOL_MAX) || (isServerless ? 2 : 3),
+        idleTimeoutMillis: isServerless ? 2e3 : 5e3,
+        connectionTimeoutMillis: 15e3,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 1e4,
+        allowExitOnIdle: true
       });
     } catch (err) {
       pool = null;
@@ -1197,16 +1429,37 @@ async function ensureSchema() {
   }
   schemaReadyPromise = (async () => {
     const activePool = getPool();
-    const client = await activePool.connect();
+    let client;
+    try {
+      client = await activePool.connect();
+    } catch (connectErr) {
+      if (!isTransientConnectionError(connectErr)) {
+        throw connectErr;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      client = await activePool.connect();
+    }
     try {
       try {
         await client.query(`SELECT 1 FROM users LIMIT 1`);
         await client.query(`SELECT 1 FROM log_orders LIMIT 1`);
         return;
-      } catch {
+      } catch (probeErr) {
+        const { rawCodes } = unwrapPgError(probeErr);
+        if (!rawCodes.includes("42P01")) {
+          throw probeErr;
+        }
       }
       for (const stmt of SCHEMA_STATEMENTS) {
-        await client.query(stmt);
+        try {
+          await client.query(stmt);
+        } catch (ddlErr) {
+          const { rawCodes } = unwrapPgError(ddlErr);
+          if (rawCodes.includes("42P07") || rawCodes.includes("23505")) {
+            continue;
+          }
+          throw ddlErr;
+        }
       }
     } finally {
       client.release();
@@ -1214,7 +1467,16 @@ async function ensureSchema() {
   })().catch((err) => {
     schemaReadyPromise = null;
     console.error("Database schema initialization failed:", err);
-    throw new Error("Unable to initialize database schema.", { cause: err });
+    const classified = classifyDatabaseError(err);
+    const wrapped = new Error(
+      classified?.message ?? "Unable to initialize database schema.",
+      { cause: err }
+    );
+    if (classified) {
+      wrapped.code = classified.code;
+      wrapped.status = classified.status;
+    }
+    throw wrapped;
   });
   return schemaReadyPromise;
 }
@@ -1223,8 +1485,35 @@ async function query(text, params = []) {
   try {
     return await getPool().query(text, params);
   } catch (err) {
+    if (isTransientConnectionError(err)) {
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        return await getPool().query(text, params);
+      } catch (retryErr) {
+        console.error("Database query retry failed:", retryErr);
+        const classified2 = classifyDatabaseError(retryErr);
+        const wrapped2 = new Error(
+          classified2?.message ?? "Database operation failed.",
+          { cause: retryErr }
+        );
+        if (classified2) {
+          wrapped2.code = classified2.code;
+          wrapped2.status = classified2.status;
+        }
+        throw wrapped2;
+      }
+    }
     console.error("Database query failed:", err);
-    throw new Error("Database operation failed.", { cause: err });
+    const classified = classifyDatabaseError(err);
+    const wrapped = new Error(
+      classified?.message ?? "Database operation failed.",
+      { cause: err }
+    );
+    if (classified) {
+      wrapped.code = classified.code;
+      wrapped.status = classified.status;
+    }
+    throw wrapped;
   }
 }
 async function withTransaction(fn) {
@@ -1318,7 +1607,9 @@ async function createSessionForUser(userId, rememberMe) {
      VALUES ($1, $2, $3, $4)`,
     [tokenHash, userId, Boolean(rememberMe), expiresAt]
   );
-  void query(`DELETE FROM sessions WHERE expires_at <= NOW()`).catch(() => void 0);
+  if (Math.random() < 0.05) {
+    void query(`DELETE FROM sessions WHERE expires_at <= NOW()`).catch(() => void 0);
+  }
   return { token: rawToken, expiresAt };
 }
 async function revokeSessionByHash(tokenHash) {
@@ -1382,7 +1673,11 @@ async function requireAuth(req, res, next) {
     next();
   } catch (err) {
     console.error("Auth verification error:", err);
-    res.status(503).json({ error: "Unable to verify session right now." });
+    const classified = classifyDatabaseError(err);
+    res.status(classified?.status ?? 503).json({
+      ...classified ? { code: classified.code } : {},
+      error: classified?.message ?? "Unable to verify session right now."
+    });
   }
 }
 async function requireAdmin(req, res, next) {
@@ -1401,7 +1696,11 @@ async function requireAdmin(req, res, next) {
     next();
   } catch (err) {
     console.error("Admin verification error:", err);
-    res.status(503).json({ error: "Unable to verify admin privileges right now." });
+    const classified = classifyDatabaseError(err);
+    res.status(classified?.status ?? 503).json({
+      ...classified ? { code: classified.code } : {},
+      error: classified?.message ?? "Unable to verify admin privileges right now."
+    });
   }
 }
 var rateBuckets = /* @__PURE__ */ new Map();
@@ -1557,10 +1856,11 @@ function sendErr(res, err, fallback) {
     res.status(err.status).json({ error: err.message });
     return;
   }
-  if (err?.code === "DB_NOT_CONFIGURED") {
-    res.status(503).json({
-      code: "DB_NOT_CONFIGURED",
-      error: "Supabase database is not configured yet. Set DATABASE_URL in your environment variables."
+  const classified = classifyDatabaseError(err);
+  if (classified) {
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message
     });
     return;
   }
@@ -2181,8 +2481,6 @@ function mapCardRow(r) {
     hasPhone: Boolean(r.has_phone),
     hasName: Boolean(r.has_name),
     hasFullAddress: Boolean(r.has_full_address),
-    hasDob: Boolean(r.has_dob),
-    hasSsn: Boolean(r.has_ssn),
     hasIpAddress: Boolean(r.has_ip_address),
     hasUserAgent: Boolean(r.has_user_agent),
     status: r.status === "sold" ? "sold" : "available",
@@ -2715,6 +3013,14 @@ function sendErr2(res, err, fallback) {
   const pgCode = err?.code || err?.cause?.code;
   if (pgCode === "23505") {
     res.status(409).json({ error: "A record with that unique value already exists." });
+    return;
+  }
+  const classified = classifyDatabaseError(err);
+  if (classified) {
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message
+    });
     return;
   }
   console.error(fallback, err);
@@ -3435,19 +3741,63 @@ adminRouter.put("/card-bases/:id", async (req, res) => {
   const validRate = Number.isFinite(rateNum) ? Math.max(0, Math.min(100, Math.round(rateNum))) : 80;
   const refundable = req.body?.refundable !== false;
   try {
-    await query(
-      `UPDATE card_bases SET name = $1, refundable = $2, valid_rate = $3 WHERE id = $4`,
-      [check.normalizedName, refundable, validRate, id]
-    );
-    res.json({ id, name: check.normalizedName, refundable, validRate });
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query(
+        `SELECT id, name FROM card_bases WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
+      if (existing.rows.length === 0) {
+        return null;
+      }
+      const oldName = String(existing.rows[0].name);
+      await client.query(
+        `UPDATE card_bases SET name = $1, refundable = $2, valid_rate = $3 WHERE id = $4`,
+        [check.normalizedName, refundable, validRate, id]
+      );
+      await client.query(
+        `UPDATE card_inventory
+         SET base_name = $1, refundable = $2
+         WHERE LOWER(base_name) = LOWER($3) AND status = 'available'`,
+        [check.normalizedName, refundable, oldName]
+      );
+      return { id, name: check.normalizedName, refundable, validRate };
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Card base not found." });
+      return;
+    }
+    res.json(updated);
   } catch (err) {
     sendErr2(res, err, "Unable to update card base.");
   }
 });
 adminRouter.delete("/card-bases/:id", async (req, res) => {
+  const id = String(req.params.id || "");
   try {
-    await query(`DELETE FROM card_bases WHERE id = $1`, [String(req.params.id || "")]);
-    res.json({ ok: true });
+    const outcome = await withTransaction(async (client) => {
+      const existing = await client.query(
+        `SELECT id, name FROM card_bases WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
+      if (existing.rows.length === 0) {
+        return null;
+      }
+      const baseName = String(existing.rows[0].name);
+      const delCards = await client.query(
+        `DELETE FROM card_inventory WHERE LOWER(base_name) = LOWER($1) AND status = 'available'`,
+        [baseName]
+      );
+      await client.query(`DELETE FROM card_bases WHERE id = $1`, [id]);
+      return {
+        deletedBaseName: baseName,
+        deletedCardsCount: delCards.rowCount ?? 0
+      };
+    });
+    if (!outcome) {
+      res.status(404).json({ error: "Card base not found." });
+      return;
+    }
+    res.json({ ok: true, ...outcome });
   } catch (err) {
     sendErr2(res, err, "Unable to delete card base.");
   }
@@ -3479,8 +3829,6 @@ function buildCardValues(input, parsedPrice) {
     Boolean(input.hasPhone),
     Boolean(input.hasName),
     Boolean(input.hasFullAddress),
-    Boolean(input.hasDob),
-    Boolean(input.hasSsn),
     Boolean(input.hasIpAddress),
     Boolean(input.hasUserAgent)
   ];
@@ -3497,8 +3845,8 @@ adminRouter.post("/cards", async (req, res) => {
       `INSERT INTO card_inventory
        (id, last4, bin, brand, type, level, issuer, country, city, state, zip, base_name,
         price_per_card, refundable, has_email, has_phone, has_name, has_full_address,
-        has_dob, has_ssn, has_ip_address, has_user_agent, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'available')
+        has_ip_address, has_user_agent, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'available')
        RETURNING *`,
       [generateId("crd"), ...buildCardValues(input, check.parsedPrice)]
     );
@@ -3534,8 +3882,8 @@ adminRouter.post("/cards/bulk", async (req, res) => {
           `INSERT INTO card_inventory
            (id, last4, bin, brand, type, level, issuer, country, city, state, zip, base_name,
             price_per_card, refundable, has_email, has_phone, has_name, has_full_address,
-            has_dob, has_ssn, has_ip_address, has_user_agent, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'available')
+            has_ip_address, has_user_agent, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'available')
            RETURNING *`,
           vals
         );
@@ -4405,11 +4753,11 @@ function mapAuthUserResponse(row, session) {
   };
 }
 function sendRouteError(res, err, fallback) {
-  const code = err?.code;
-  if (code === "DB_NOT_CONFIGURED") {
-    res.status(503).json({
-      code: "DB_NOT_CONFIGURED",
-      error: "Supabase database is not configured yet. Set DATABASE_URL in your environment variables."
+  const classified = classifyDatabaseError(err);
+  if (classified) {
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message
     });
     return;
   }
@@ -5024,8 +5372,30 @@ async function lookupSingleBin(bin) {
   return result;
 }
 var apiRouter = express4.Router();
-apiRouter.get("/health", (_req, res) => {
-  res.json({ ok: true, databaseConfigured: isDatabaseConfigured() });
+apiRouter.get("/health", async (req, res) => {
+  const databaseConfigured = isDatabaseConfigured();
+  const sessionSecretConfigured = Boolean((process.env.SESSION_SECRET || "").trim());
+  const pooler = getPoolerInfo();
+  if (req.query.check === "db") {
+    const db = await probeDatabase();
+    res.status(db.reachable ? 200 : 503).json({
+      ok: db.reachable,
+      databaseConfigured,
+      sessionSecretConfigured,
+      ...pooler,
+      databaseReachable: db.reachable,
+      ...db.errorCode ? { errorCode: db.errorCode } : {},
+      ...db.pgCode ? { pgCode: db.pgCode } : {},
+      ...db.errorMessage ? { error: db.errorMessage } : {}
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    databaseConfigured,
+    sessionSecretConfigured,
+    ...pooler
+  });
 });
 apiRouter.use("/auth", authRouter);
 apiRouter.use("/admin", adminRouter);

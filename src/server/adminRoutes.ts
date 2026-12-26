@@ -981,8 +981,6 @@ function buildCardValues(input: Record<string, unknown>, parsedPrice: number) {
     Boolean(input.hasPhone),
     Boolean(input.hasName),
     Boolean(input.hasFullAddress),
-    Boolean(input.hasDob),
-    Boolean(input.hasSsn),
     Boolean(input.hasIpAddress),
     Boolean(input.hasUserAgent),
   ];
@@ -1000,8 +998,8 @@ adminRouter.post('/cards', async (req, res) => {
       `INSERT INTO card_inventory
        (id, last4, bin, brand, type, level, issuer, country, city, state, zip, base_name,
         price_per_card, refundable, has_email, has_phone, has_name, has_full_address,
-        has_dob, has_ssn, has_ip_address, has_user_agent, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'available')
+        has_ip_address, has_user_agent, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'available')
        RETURNING *`,
       [generateId('crd'), ...buildCardValues(input, check.parsedPrice)]
     );
@@ -1040,8 +1038,8 @@ adminRouter.post('/cards/bulk', async (req, res) => {
           `INSERT INTO card_inventory
            (id, last4, bin, brand, type, level, issuer, country, city, state, zip, base_name,
             price_per_card, refundable, has_email, has_phone, has_name, has_full_address,
-            has_dob, has_ssn, has_ip_address, has_user_agent, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'available')
+            has_ip_address, has_user_agent, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'available')
            RETURNING *`,
           vals
         );

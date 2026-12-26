@@ -401,8 +401,6 @@ service cloud.firestore {
           'hasPhone',
           'hasName',
           'hasFullAddress',
-          'hasDob',
-          'hasSsn',
           'hasIpAddress',
           'hasUserAgent',
           'status',
@@ -426,8 +424,6 @@ service cloud.firestore {
           'hasPhone',
           'hasName',
           'hasFullAddress',
-          'hasDob',
-          'hasSsn',
           'hasIpAddress',
           'hasUserAgent',
           'status',
@@ -450,8 +446,6 @@ service cloud.firestore {
         && data.hasPhone is bool
         && data.hasName is bool
         && data.hasFullAddress is bool
-        && data.hasDob is bool
-        && data.hasSsn is bool
         && data.hasIpAddress is bool
         && data.hasUserAgent is bool
         && data.status in ['available', 'sold']

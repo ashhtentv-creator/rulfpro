@@ -28,6 +28,7 @@ import {
 import type { CardBase, CardListing } from '../../lib/buyCards';
 import {
   extractPriceFromBaseName,
+  isSyntheticGiftCardPrefix,
   parseBulkCardsInput,
   type ParsedCardDraft,
 } from '../../lib/cardParser';
@@ -114,6 +115,7 @@ export function AdminCardsTab({
           .filter(
             (b) =>
               /^\d{6,8}$/.test(b) &&
+              !isSyntheticGiftCardPrefix(b) &&
               !binLookupMap[b] &&
               !binRequestedRef.current.has(b)
           )
@@ -155,7 +157,7 @@ export function AdminCardsTab({
         new Set(
           parsedPreview
             .map((d) => d.bin.replace(/\D/g, '').slice(0, 8))
-            .filter((b) => /^\d{6,8}$/.test(b))
+            .filter((b) => /^\d{6,8}$/.test(b) && !isSyntheticGiftCardPrefix(b))
         )
       ),
     [parsedPreview]
@@ -310,8 +312,6 @@ export function AdminCardsTab({
           hasPhone: d.hasPhone,
           hasName: d.hasName,
           hasFullAddress: d.hasFullAddress,
-          hasDob: d.hasDob,
-          hasSsn: d.hasSsn,
           hasIpAddress: d.hasIpAddress,
           hasUserAgent: d.hasUserAgent,
         }))
@@ -678,14 +678,14 @@ export function AdminCardsTab({
             htmlFor="admin-cards-bulk-input"
             className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
           >
-            Full Delivery Item
+            Prepaid Gift Card Lines
           </label>
           <textarea
             id="admin-cards-bulk-input"
             rows={4}
             value={rawInput}
             onChange={(e) => setRawInput(e.target.value)}
-            placeholder="4111111111111111|12/25|123|John Doe|123 Main St|City|12345&#10;4222222222222222|12/26|456|Jane Doe|456 Oak Ave|City|54321"
+            placeholder="AMAZON | $50 | USD | USA | ****-1234 | $45.00&#10;Apple | EGIFT | £25 | UK | XXXX-9876 | $22.00&#10;486117******0760 | VISA PREPAID | $100 | USA | $89.00"
             className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 font-mono text-[12.5px] text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-[#16161a] dark:text-zinc-100 dark:placeholder:text-zinc-600 dark:focus:border-zinc-600"
           />
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-500 dark:text-zinc-400">

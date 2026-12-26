@@ -25,7 +25,6 @@ import {
   adminUpdateUserWallet,
 } from '../../lib/firebase';
 import {
-  formatOrderRawJson,
   formatOrderRawLines,
   type CardOrder,
   type OrderStatus,
@@ -65,7 +64,6 @@ export function AdminUsersTab({
   const [savingWallet, setSavingWallet] = useState(false);
 
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [expandedOrderView, setExpandedOrderView] = useState<'raw' | 'json'>('raw');
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [orderBusyId, setOrderBusyId] = useState<string | null>(null);
 
@@ -453,79 +451,48 @@ export function AdminUsersTab({
                       </div>
                     </div>
 
-                    {isExpanded && (
-                      <div className="mt-3 border-t border-zinc-200/70 pt-3 dark:border-zinc-800/70">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-[#18181c]">
+                    {isExpanded && (() => {
+                      const rawText = formatOrderRawLines(order);
+                      return (
+                        <div className="mt-3 border-t border-zinc-200/70 pt-3 dark:border-zinc-800/70">
+                          <div className="mb-2 flex items-center justify-end">
                             <button
                               type="button"
-                              onClick={() => setExpandedOrderView('raw')}
-                              className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                                expandedOrderView === 'raw'
-                                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
-                              }`}
+                              onClick={() => {
+                                if (!rawText) return;
+                                void navigator.clipboard
+                                  .writeText(rawText)
+                                  .then(() => {
+                                    setCopiedOrderId(order.id);
+                                    window.setTimeout(
+                                      () => setCopiedOrderId(null),
+                                      1600
+                                    );
+                                  })
+                                  .catch(() => {});
+                              }}
+                              disabled={!rawText}
+                              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11.5px] font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-[#18181c] dark:text-zinc-200 dark:hover:bg-[#222228]"
                             >
-                              Raw Data
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setExpandedOrderView('json')}
-                              className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                                expandedOrderView === 'json'
-                                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
-                              }`}
-                            >
-                              Raw JSON
+                              {copiedOrderId === order.id ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                  <span>Copy</span>
+                                </>
+                              )}
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const text =
-                                expandedOrderView === 'json'
-                                  ? formatOrderRawJson(order)
-                                  : formatOrderRawLines(order);
-                              if (!text) return;
-                              void navigator.clipboard
-                                .writeText(text)
-                                .then(() => {
-                                  setCopiedOrderId(`${order.id}-${expandedOrderView}`);
-                                  window.setTimeout(
-                                    () => setCopiedOrderId(null),
-                                    1600
-                                  );
-                                })
-                                .catch(() => {});
-                            }}
-                            disabled={
-                              expandedOrderView === 'raw' &&
-                              !formatOrderRawLines(order)
-                            }
-                            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11.5px] font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-[#18181c] dark:text-zinc-200 dark:hover:bg-[#222228]"
-                          >
-                            {copiedOrderId === `${order.id}-${expandedOrderView}` ? (
-                              <>
-                                <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" aria-hidden="true" />
-                                <span>Copy Raw</span>
-                              </>
-                            )}
-                          </button>
+                          <pre className="rulf-scrollbar max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-[12px] leading-relaxed text-zinc-800 select-all dark:border-zinc-800 dark:bg-[#0c0c0f] dark:text-zinc-200">
+                            {rawText || 'No raw data recorded for this order.'}
+                          </pre>
                         </div>
-                        <pre className="rulf-scrollbar max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-[12px] leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-[#0c0c0f] dark:text-zinc-200">
-                          {expandedOrderView === 'json'
-                            ? formatOrderRawJson(order)
-                            : formatOrderRawLines(order) ||
-                              'No raw data recorded for this order.'}
-                        </pre>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </li>
                 );
               })}

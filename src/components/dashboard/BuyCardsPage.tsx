@@ -592,7 +592,7 @@ export function BuyCardsPage({
 
                         {columnVisibility.number && (
                           <td className="py-3 pr-4 font-mono font-medium text-blue-600 dark:text-blue-400">
-                            {card.last4}
+                            •••• {card.last4}
                           </td>
                         )}
                         {columnVisibility.bin && (
@@ -613,7 +613,7 @@ export function BuyCardsPage({
                           </td>
                         )}
                         {columnVisibility.level && (
-                          <td className="py-3 pr-4 uppercase text-zinc-700 dark:text-zinc-300">
+                          <td className="py-3 pr-4 font-medium uppercase text-zinc-800 dark:text-zinc-200">
                             {card.level}
                           </td>
                         )}
@@ -625,21 +625,6 @@ export function BuyCardsPage({
                         {columnVisibility.country && (
                           <td className="py-3 pr-4 text-zinc-700 dark:text-zinc-300">
                             {card.country}
-                          </td>
-                        )}
-                        {columnVisibility.city && (
-                          <td className="py-3 pr-4 text-zinc-700 dark:text-zinc-300">
-                            {card.city}
-                          </td>
-                        )}
-                        {columnVisibility.state && (
-                          <td className="py-3 pr-4 text-zinc-700 dark:text-zinc-300">
-                            {card.state || '-'}
-                          </td>
-                        )}
-                        {columnVisibility.zip && (
-                          <td className="py-3 pr-4 tabular-nums text-zinc-700 dark:text-zinc-300">
-                            {card.zip}
                           </td>
                         )}
                         {columnVisibility.baseName && (
@@ -778,13 +763,13 @@ export function BuyCardsPage({
 
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12.5px]">
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">Brand / Type</dt>
+                <dt className="text-zinc-500 dark:text-zinc-400">Brand / Format</dt>
                 <dd className="font-medium uppercase text-zinc-950 dark:text-zinc-100">
                   {infoCard.brand} · {infoCard.type}
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">Level</dt>
+                <dt className="text-zinc-500 dark:text-zinc-400">Value</dt>
                 <dd className="font-medium uppercase text-zinc-950 dark:text-zinc-100">
                   {infoCard.level}
                 </dd>
@@ -796,54 +781,18 @@ export function BuyCardsPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">Location</dt>
-                <dd className="font-medium text-zinc-950 dark:text-zinc-100">
-                  {[infoCard.city, infoCard.state, infoCard.country]
-                    .filter(Boolean)
-                    .join(', ') || '-'}
+                <dt className="text-zinc-500 dark:text-zinc-400">Prefix</dt>
+                <dd className="font-mono font-medium tabular-nums text-zinc-950 dark:text-zinc-100">
+                  {infoCard.bin}
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500 dark:text-zinc-400">ZIP</dt>
-                <dd className="font-mono font-medium tabular-nums text-zinc-950 dark:text-zinc-100">
-                  {infoCard.zip || '-'}
+                <dt className="text-zinc-500 dark:text-zinc-400">Region</dt>
+                <dd className="font-medium uppercase text-zinc-950 dark:text-zinc-100">
+                  {infoCard.country || '-'}
                 </dd>
               </div>
             </dl>
-
-            <div className="mt-4 border-t border-zinc-200/80 pt-4 dark:border-zinc-800/80">
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                Included Details
-              </p>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12.5px]">
-                {[
-                  ['Name', infoCard.hasName],
-                  ['Full Address', infoCard.hasFullAddress],
-                  ['Email', infoCard.hasEmail],
-                  ['Phone', infoCard.hasPhone],
-                  ['IP Address', infoCard.hasIpAddress],
-                  ['User Agent', infoCard.hasUserAgent],
-                ].map(([label, present]) => (
-                  <div
-                    key={label as string}
-                    className="flex items-center justify-between"
-                  >
-                    <span className="text-zinc-600 dark:text-zinc-400">
-                      {label as string}
-                    </span>
-                    <span
-                      className={`font-semibold ${
-                        present
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-zinc-400 dark:text-zinc-600'
-                      }`}
-                    >
-                      {present ? 'Yes' : 'No'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
 
             <div className="mt-5 flex items-center justify-between gap-3 border-t border-zinc-200/80 pt-4 dark:border-zinc-800/80">
               <div>

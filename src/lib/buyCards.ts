@@ -6,9 +6,6 @@ export type BuyCardColumnId =
   | 'level'
   | 'issuer'
   | 'country'
-  | 'city'
-  | 'state'
-  | 'zip'
   | 'baseName'
   | 'pricePerCard'
   | 'actions';
@@ -20,18 +17,15 @@ export interface BuyCardColumnDefinition {
 }
 
 export const BUY_CARD_COLUMNS: BuyCardColumnDefinition[] = [
-  { id: 'number', menuLabel: 'Number', headerLabel: 'Card Number' },
-  { id: 'bin', menuLabel: 'Bin', headerLabel: 'BIN' },
+  { id: 'number', menuLabel: 'Code', headerLabel: 'Code' },
+  { id: 'bin', menuLabel: 'Prefix', headerLabel: 'Prefix' },
   { id: 'brand', menuLabel: 'Brand', headerLabel: 'Brand' },
-  { id: 'type', menuLabel: 'Type', headerLabel: 'Type' },
-  { id: 'level', menuLabel: 'Level', headerLabel: 'Level' },
+  { id: 'type', menuLabel: 'Format', headerLabel: 'Format' },
+  { id: 'level', menuLabel: 'Value', headerLabel: 'Value' },
   { id: 'issuer', menuLabel: 'Issuer', headerLabel: 'Issuer' },
-  { id: 'country', menuLabel: 'Country', headerLabel: 'Country' },
-  { id: 'city', menuLabel: 'City', headerLabel: 'City' },
-  { id: 'state', menuLabel: 'State', headerLabel: 'State' },
-  { id: 'zip', menuLabel: 'Zip', headerLabel: 'ZIP' },
-  { id: 'baseName', menuLabel: 'BaseName', headerLabel: 'Base' },
-  { id: 'pricePerCard', menuLabel: 'PricePerCard', headerLabel: 'Price/Card' },
+  { id: 'country', menuLabel: 'Region', headerLabel: 'Region' },
+  { id: 'baseName', menuLabel: 'Batch', headerLabel: 'Batch' },
+  { id: 'pricePerCard', menuLabel: 'Price', headerLabel: 'Price' },
   { id: 'actions', menuLabel: 'Actions', headerLabel: 'Actions' },
 ];
 
@@ -43,9 +37,6 @@ export const DEFAULT_BUY_CARD_COLUMNS: Record<BuyCardColumnId, boolean> = {
   level: true,
   issuer: true,
   country: true,
-  city: true,
-  state: true,
-  zip: true,
   baseName: true,
   pricePerCard: true,
   actions: true,

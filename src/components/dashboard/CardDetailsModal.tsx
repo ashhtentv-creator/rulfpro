@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Check, X, ShoppingCart } from 'lucide-react';
+import { X, ShoppingCart } from 'lucide-react';
 import { formatCurrency } from '../../lib/dashboardNav';
 import type { CardListing } from '../../lib/buyCards';
 
@@ -23,33 +23,6 @@ export function CardDetailsModal({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
-
-  const featureRow = (label: string, available: boolean) => (
-    <div className="flex items-center justify-between py-2 border-b border-zinc-100 dark:border-zinc-800/80 last:border-b-0">
-      <span className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-        {label}
-      </span>
-      <span
-        className={`inline-flex items-center gap-1.5 text-[12.5px] font-semibold ${
-          available
-            ? 'text-emerald-600 dark:text-emerald-400'
-            : 'text-zinc-400 dark:text-zinc-500'
-        }`}
-      >
-        {available ? (
-          <>
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Available</span>
-          </>
-        ) : (
-          <>
-            <X className="h-3.5 w-3.5 text-red-500 dark:text-red-400" aria-hidden="true" />
-            <span className="text-red-500 dark:text-red-400">Not Available</span>
-          </>
-        )}
-      </span>
-    </div>
-  );
 
   return (
     <div
@@ -93,7 +66,7 @@ export function CardDetailsModal({
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4 dark:border-zinc-800 dark:bg-[#16161b]">
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Card Number:
+                Code:
               </p>
               <p className="mt-0.5 font-mono text-[13.5px] font-semibold text-blue-600 dark:text-blue-400">
                 •••• {card.last4}
@@ -101,7 +74,7 @@ export function CardDetailsModal({
             </div>
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                BIN:
+                Prefix:
               </p>
               <p className="mt-0.5 font-mono text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
                 {card.bin}
@@ -110,52 +83,35 @@ export function CardDetailsModal({
 
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                City:
-              </p>
-              <p className="mt-0.5 text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
-                {card.city || '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                State:
-              </p>
-              <p className="mt-0.5 text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
-                {card.state || '—'}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                ZIP:
-              </p>
-              <p className="mt-0.5 font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
-                {card.zip || '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                 Brand:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
                 {card.brand || '—'}
               </p>
             </div>
-
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Type:
+                Format:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
                 {card.type || '—'}
               </p>
             </div>
+
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Level:
+                Value:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
                 {card.level || '—'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                Region:
+              </p>
+              <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
+                {card.country || 'USA'}
               </p>
             </div>
 
@@ -170,10 +126,10 @@ export function CardDetailsModal({
 
             <div>
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Country:
+                Batch:
               </p>
-              <p className="mt-0.5 text-[13px] font-semibold uppercase text-zinc-900 dark:text-zinc-100">
-                {card.country || 'USA'}
+              <p className="mt-0.5 text-[13px] font-semibold text-zinc-950 dark:text-white">
+                {card.baseName}
               </p>
             </div>
             <div>
@@ -183,30 +139,6 @@ export function CardDetailsModal({
               <p className="mt-0.5 text-[13.5px] font-bold tabular-nums text-zinc-950 dark:text-white">
                 {formatCurrency(card.pricePerCard)}
               </p>
-            </div>
-
-            <div className="col-span-2">
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Base:
-              </p>
-              <p className="mt-0.5 text-[13px] font-semibold text-zinc-950 dark:text-white">
-                {card.baseName}
-              </p>
-            </div>
-          </div>
-
-          {/* Available Features Section */}
-          <div className="mt-5">
-            <h3 className="font-display text-[14px] font-bold text-zinc-950 dark:text-white mb-2">
-              Available Features
-            </h3>
-            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 px-4 py-1 dark:border-zinc-800 dark:bg-[#16161b]">
-              {featureRow('Email Address', card.hasEmail)}
-              {featureRow('Full Name', card.hasName)}
-              {featureRow('Phone Number', card.hasPhone)}
-              {featureRow('Full Address', card.hasFullAddress)}
-              {featureRow('IP Address', card.hasIpAddress)}
-              {featureRow('User Agent', card.hasUserAgent)}
             </div>
           </div>
         </div>

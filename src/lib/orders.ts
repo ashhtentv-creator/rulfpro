@@ -20,10 +20,10 @@ export interface OrderColumnDefinition {
 
 export const ORDER_COLUMNS: OrderColumnDefinition[] = [
   { id: 'id', menuLabel: 'Id', headerLabel: 'Order ID' },
-  { id: 'baseName', menuLabel: 'BaseName', headerLabel: 'Base Name' },
+  { id: 'baseName', menuLabel: 'Batch', headerLabel: 'Batch' },
   { id: 'quantity', menuLabel: 'Quantity', headerLabel: 'Quantity' },
-  { id: 'bins', menuLabel: 'Bins', headerLabel: 'BINs' },
-  { id: 'pricePerCard', menuLabel: 'PricePerCard', headerLabel: 'Price/Card' },
+  { id: 'bins', menuLabel: 'Prefixes', headerLabel: 'Prefixes' },
+  { id: 'pricePerCard', menuLabel: 'Price/Unit', headerLabel: 'Price/Unit' },
   { id: 'totalAmount', menuLabel: 'TotalAmount', headerLabel: 'Total Amount' },
   { id: 'status', menuLabel: 'Status', headerLabel: 'Status' },
   { id: 'createdAt', menuLabel: 'CreatedAt', headerLabel: 'Date' },

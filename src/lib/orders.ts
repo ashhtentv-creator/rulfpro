@@ -20,7 +20,7 @@ export interface OrderColumnDefinition {
 
 export const ORDER_COLUMNS: OrderColumnDefinition[] = [
   { id: 'id', menuLabel: 'Id', headerLabel: 'Order ID' },
-  { id: 'baseName', menuLabel: 'Batch', headerLabel: 'Batch' },
+  { id: 'baseName', menuLabel: 'BaseName', headerLabel: 'Base Name' },
   { id: 'quantity', menuLabel: 'Quantity', headerLabel: 'Quantity' },
   { id: 'bins', menuLabel: 'Prefixes', headerLabel: 'Prefixes' },
   { id: 'pricePerCard', menuLabel: 'Price/Unit', headerLabel: 'Price/Unit' },

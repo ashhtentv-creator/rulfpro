@@ -1,5 +1,4 @@
 export type BuyCardColumnId =
-  | 'number'
   | 'bin'
   | 'brand'
   | 'type'
@@ -20,7 +19,6 @@ export interface BuyCardColumnDefinition {
 }
 
 export const BUY_CARD_COLUMNS: BuyCardColumnDefinition[] = [
-  { id: 'number', menuLabel: 'Code', headerLabel: 'Code' },
   { id: 'bin', menuLabel: 'BIN', headerLabel: 'BIN' },
   { id: 'brand', menuLabel: 'Brand', headerLabel: 'Brand' },
   { id: 'type', menuLabel: 'Type', headerLabel: 'Type' },
@@ -30,13 +28,12 @@ export const BUY_CARD_COLUMNS: BuyCardColumnDefinition[] = [
   { id: 'city', menuLabel: 'City', headerLabel: 'City' },
   { id: 'state', menuLabel: 'State', headerLabel: 'State' },
   { id: 'zip', menuLabel: 'ZIP', headerLabel: 'ZIP' },
-  { id: 'baseName', menuLabel: 'Batch', headerLabel: 'Batch' },
+  { id: 'baseName', menuLabel: 'Base', headerLabel: 'Base' },
   { id: 'pricePerCard', menuLabel: 'Price', headerLabel: 'Price' },
   { id: 'actions', menuLabel: 'Actions', headerLabel: 'Actions' },
 ];
 
 export const DEFAULT_BUY_CARD_COLUMNS: Record<BuyCardColumnId, boolean> = {
-  number: true,
   bin: true,
   brand: true,
   type: true,

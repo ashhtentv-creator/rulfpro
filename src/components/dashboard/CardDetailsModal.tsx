@@ -64,15 +64,7 @@ export function CardDetailsModal({
         {/* Scrollable Content */}
         <div className="rulf-scrollbar flex-1 overflow-y-auto px-6 py-5">
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4 dark:border-zinc-800 dark:bg-[#16161b]">
-            <div>
-              <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Code:
-              </p>
-              <p className="mt-0.5 font-mono text-[13.5px] font-semibold text-blue-600 dark:text-blue-400">
-                •••• {card.last4}
-              </p>
-            </div>
-            <div>
+            <div className="col-span-2">
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                 BIN:
               </p>
@@ -160,7 +152,7 @@ export function CardDetailsModal({
 
             <div className="col-span-2">
               <p className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                Batch:
+                Base:
               </p>
               <p className="mt-0.5 text-[13px] font-semibold text-zinc-950 dark:text-white">
                 {card.baseName}

@@ -931,11 +931,11 @@ export function AdminCardsTab({
                   <table className="w-full text-left text-[12.5px]">
                     <thead className="border-b border-zinc-200/80 bg-zinc-50/70 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800/80 dark:bg-[#151519] dark:text-zinc-400">
                       <tr>
-                        <th className="px-4 py-2.5">BIN / Code</th>
+                        <th className="px-4 py-2.5">BIN</th>
                         <th className="px-4 py-2.5">Brand / Type</th>
                         <th className="px-4 py-2.5">City / State / ZIP</th>
                         <th className="px-4 py-2.5">Issuer</th>
-                        <th className="px-4 py-2.5">Batch</th>
+                        <th className="px-4 py-2.5">Base</th>
                         <th className="px-4 py-2.5">Price</th>
                         <th className="px-4 py-2.5">Status</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
@@ -948,7 +948,7 @@ export function AdminCardsTab({
                           className="hover:bg-zinc-50/80 dark:hover:bg-[#16161b]"
                         >
                           <td className="px-4 py-2.5 font-mono text-zinc-950 dark:text-white">
-                            {card.bin}••••{card.last4}
+                            {card.bin}
                           </td>
                           <td className="px-4 py-2.5 text-zinc-700 dark:text-zinc-200">
                             <span className="font-semibold uppercase">{card.brand}</span>

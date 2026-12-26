@@ -8,11 +8,22 @@ export interface CardParseDefaults {
   fallbackCountry?: string;
   fallbackType?: string;
   fallbackLevel?: string;
+  /** When true (default), rows whose code is missing or still masked are marked invalid. */
+  requireFullCode?: boolean;
 }
 
 export interface ParsedCardDraft {
   rowIndex: number;
+  /** Original source line, unmasked. */
   rawLine: string;
+  /** Full gift card code or PAN, normalized (no spaces/dashes). Empty if only masked digits were present. */
+  code: string;
+  /** True when the source token was partly or fully masked, so `code` is not usable as-is. */
+  codeMasked: boolean;
+  /** True when `code` contains no mask characters and is safe to submit. */
+  codeComplete: boolean;
+  /** Compact masked label for condensed display (prefix••••last4 | brand | ...). */
+  maskedLine: string;
   last4: string;
   bin: string;
   brand: string;
@@ -195,11 +206,11 @@ const SYMBOL_TO_CURRENCY: Record<string, string> = {
   '€': 'EUR',
   '£': 'GBP',
   '¥': 'JPY',
-  C$: 'CAD',
-  A$: 'AUD',
-  CA$: 'CAD',
-  AU$: 'AUD',
-  US$: 'USD',
+  'C$': 'CAD',
+  'A$': 'AUD',
+  'CA$': 'CAD',
+  'AU$': 'AUD',
+  'US$': 'USD',
 };
 
 const COUNTRY_ALIASES: Record<string, string> = {
@@ -305,6 +316,11 @@ const NOISE_WORDS = new Set([
 
 const ISSUED_BY_PATTERN =
   /\b(?:BANK|BANC|BANCORP|CREDIT UNION|FINANCIAL|INCOMM|BLACKHAWK|PATHWARD|BANCORP|SUTTON|META|GREEN DOT|GIFT\s*CARD)\b/i;
+
+const MASK_CHARS = /[xX*•#_]/;
+
+const CODE_MIN_LEN = 8;
+const CODE_MAX_LEN = 32;
 
 type HeaderField =
   | 'code'
@@ -445,56 +461,156 @@ function splitTokens(rawLine: string): string[] {
   return rawLine.split(/\s+/).map((t) => t.trim());
 }
 
+const KEY_WITHOUT_VALUE = /^[A-Za-z][A-Za-z0-9_-]*\s*[:=]$/;
+const SHORT_DIGIT_GROUP = /^\d{3,5}$/;
+const PLAIN_VALUE_TOKEN = /^[A-Za-z0-9*•#xX._-]+$/;
+
 /**
- * Extracts only non-sensitive prefix (for open-loop BINs) and last 4 digits
- * from a gift card code or masked/unmasked card token. Never returns the full code.
+ * Re-assembles tokens before classification so that codes split across
+ * whitespace survive parsing:
+ *
+ *  - `CODE:` (key with the value lost to tokenization) absorbs the following value tokens.
+ *  - A run of 3+ short digit groups (e.g. `4111 1111 1111 1111`, `1234 5678 9012 3456`)
+ *    is joined into a single digit run.
  */
-function tryParseGiftCardCodeToken(
-  token: string
-): { bin: string; last4: string; isNetworkNumber: boolean } | null {
+function normalizeTokens(tokens: string[]): string[] {
+  const merged: string[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+
+    if (KEY_WITHOUT_VALUE.test(token)) {
+      const parts: string[] = [];
+      let j = i + 1;
+      while (j < tokens.length && parts.length < 5) {
+        const next = tokens[j] ?? '';
+        if (!next || !PLAIN_VALUE_TOKEN.test(next)) break;
+        if (KEY_WITHOUT_VALUE.test(next)) break;
+        parts.push(next);
+        j += 1;
+      }
+      if (parts.length > 0) {
+        merged.push(`${token} ${parts.join(' ')}`.replace(/\s+/g, ' ').trim());
+        i = j - 1;
+        continue;
+      }
+    }
+
+    if (SHORT_DIGIT_GROUP.test(token)) {
+      const run = [token];
+      let j = i + 1;
+      while (j < tokens.length && run.length < 8 && SHORT_DIGIT_GROUP.test(tokens[j] ?? '')) {
+        run.push(tokens[j]);
+        j += 1;
+      }
+      const joined = run.join('');
+      if (run.length >= 3 && joined.length >= CODE_MIN_LEN) {
+        merged.push(joined);
+        i = j - 1;
+        continue;
+      }
+    }
+
+    merged.push(token);
+  }
+
+  return merged;
+}
+
+/**
+ * Extracts the full gift card code (or PAN) from a token, plus the derived
+ * non-sensitive prefix (BIN) and last-4 digits used for validation.
+ *
+ * `rank` orders competing candidates so a real code always outranks a stray
+ * short number: 3 = full unmasked code, 2 = short unmasked digit run,
+ * 1 = masked (nothing submit-ready).
+ */
+function tryParseGiftCardCodeToken(token: string): {
+  code: string;
+  bin: string;
+  last4: string;
+  masked: boolean;
+  rank: number;
+} | null {
   const cleaned = token.trim();
   if (!cleaned) return null;
 
-  // Masked numeric prefix + last 4 digits (e.g. 486117******0760)
-  const maskedWithPrefix = cleaned.match(/^(\d{6,8})[\s\-*_xX•.]+(\d{4})$/);
+  // ZIP+4 without a delimiter must not masquerade as a card number
+  if (/^\d{5}-\d{4}$/.test(cleaned)) return null;
+
+  // Partially masked with revealed prefix and last 4 (e.g. 486117******0760)
+  const maskedWithPrefix = cleaned.match(/^(\d{4,8})[\s\-*_xX•.#]+(\d{2,4})$/);
   if (maskedWithPrefix) {
+    const normalizedMask = cleaned.replace(/[\s\-]/g, '');
     return {
+      code: normalizedMask,
       bin: maskedWithPrefix[1].slice(0, 8),
-      last4: maskedWithPrefix[2],
-      isNetworkNumber: true,
+      last4: maskedWithPrefix[2].slice(-4),
+      masked: true,
+      rank: 1,
     };
   }
 
   // Masked placeholder ending in 4 digits (e.g. XXXX-XXXX-XXXX-1234, ****9876, •••• 4321)
-  const maskedTail = cleaned.match(/^(?:[xX*•#]+[\s\-]*)+(\d{4})$/);
+  const maskedTail = cleaned.match(/^(?:[xX*•#_]+[\s\-]*)+(\d{2,4})$/);
   if (maskedTail) {
     return {
+      code: '',
       bin: '',
-      last4: maskedTail[1],
-      isNetworkNumber: false,
+      last4: maskedTail[1].slice(-4),
+      masked: true,
+      rank: 1,
     };
   }
 
-  // Formatted or raw digit sequence (12-19 digits) -> immediately discard middle digits
+  // Pure mask with no digits at all
+  if (/^(?:[xX*•#_]+[\s\-]*)+$/.test(cleaned)) {
+    return { code: '', bin: '', last4: '', masked: true, rank: 1 };
+  }
+
+  // Formatted or raw digit sequence -> keep every digit, drop separators
   const digitsOnly = cleaned.replace(/[\s\-]/g, '');
-  if (/^\d{12,19}$/.test(digitsOnly)) {
+  if (new RegExp(`^\\d{${CODE_MIN_LEN},${CODE_MAX_LEN}}$`).test(digitsOnly)) {
+    const isLong = digitsOnly.length >= 12;
     return {
-      bin: digitsOnly.slice(0, 6),
+      code: digitsOnly,
+      bin: isLong ? digitsOnly.slice(0, 6) : '',
       last4: digitsOnly.slice(-4),
-      isNetworkNumber: true,
+      masked: false,
+      rank: isLong ? 3 : 2,
     };
   }
 
-  // Alphanumeric gift card code with dashes (only retain last 4 digits if numeric)
-  if (/^[A-Za-z0-9]{2,6}(?:-[A-Za-z0-9]{2,6}){2,4}$/.test(cleaned)) {
+  // Alphanumeric voucher with separators (e.g. AMZN-1234-5678-9012)
+  if (/^[A-Za-z0-9]{2,8}(?:-[A-Za-z0-9]{2,8}){1,6}$/.test(cleaned)) {
+    if (cleaned.replace(/-/g, '').length < CODE_MIN_LEN) return null;
+    if (!/\d/.test(cleaned)) return null;
     const tailMatch = cleaned.match(/(\d{4})$/);
-    if (tailMatch) {
-      return {
-        bin: '',
-        last4: tailMatch[1],
-        isNetworkNumber: false,
-      };
-    }
+    return {
+      code: cleaned,
+      bin: '',
+      last4: tailMatch ? tailMatch[1] : '',
+      masked: false,
+      rank: 3,
+    };
+  }
+
+  // Undashed alphanumeric voucher: must be long and contain both letters and digits
+  if (
+    /^[A-Za-z0-9]+$/.test(cleaned) &&
+    cleaned.length >= CODE_MIN_LEN &&
+    cleaned.length <= CODE_MAX_LEN &&
+    /\d/.test(cleaned) &&
+    /[A-Za-z]/.test(cleaned)
+  ) {
+    const tailMatch = cleaned.match(/(\d{4})$/);
+    return {
+      code: cleaned,
+      bin: '',
+      last4: tailMatch ? tailMatch[1] : '',
+      masked: false,
+      rank: 3,
+    };
   }
 
   return null;
@@ -507,7 +623,9 @@ function parseMoneyToken(
   if (!trimmed) return null;
 
   // Symbol before amount: $50, €25.00, £100, C$50
-  const symMatch = trimmed.match(/^(US\$|CA\$|AU\$|C\$|A\$|\$|€|£|¥)\s*(\d+(?:\.\d{1,2})?)$/i);
+  const symMatch = trimmed.match(
+    /^(US\$|CA\$|AU\$|C\$|A\$|\$|€|£|¥)\s*(\d+(?:\.\d{1,2})?)$/i
+  );
   if (symMatch) {
     const sym = symMatch[1].toUpperCase();
     const numeric = Number.parseFloat(symMatch[2]);
@@ -554,10 +672,7 @@ function parseMoneyToken(
   return null;
 }
 
-function formatDenominationLevel(
-  faceValue: string,
-  currency: string
-): string {
+function formatDenominationLevel(faceValue: string, currency: string): string {
   const cleanVal = faceValue.trim();
   const cleanCur = (currency.trim() || 'USD').toUpperCase();
   if (!cleanVal) return 'PREPAID GIFT CARD';
@@ -590,6 +705,10 @@ function isNumericOrSymbolOnly(token: string): boolean {
   const t = token.trim();
   if (!t) return true;
   return !/[A-Za-z]/.test(t);
+}
+
+function isCodeComplete(code: string): boolean {
+  return code.length > 0 && !MASK_CHARS.test(code);
 }
 
 function tryDetectHeaderMapping(tokens: string[]): HeaderField[] | null {
@@ -670,6 +789,9 @@ function finalizeGiftCardDraft(
   rowIndex: number,
   defaults: CardParseDefaults,
   fields: {
+    rawLine: string;
+    code: string;
+    codeMasked: boolean;
     last4: string;
     bin: string;
     brand: string;
@@ -692,6 +814,7 @@ function finalizeGiftCardDraft(
   }
 ): ParsedCardDraft {
   let {
+    code,
     last4,
     bin,
     brand,
@@ -763,6 +886,10 @@ function finalizeGiftCardDraft(
   state = (state || '-').slice(0, 40);
   zip = zip.slice(0, 24);
 
+  code = code.slice(0, CODE_MAX_LEN);
+  const codeComplete = isCodeComplete(code);
+  const requireFullCode = defaults.requireFullCode ?? true;
+
   const baseName = defaults.baseName.trim();
   const check = validateNewCardListingInput({
     last4,
@@ -777,15 +904,27 @@ function finalizeGiftCardDraft(
     pricePerCard,
   });
 
-  const maskedError = check.valid
+  const codeError = codeComplete
     ? null
-    : !last4
-      ? 'Gift card code must end in 4 digits (or provide last4).'
-      : !bin
-        ? 'Provide a known gift card brand or 6–8 digit prepaid prefix.'
-        : check.message;
+    : fields.codeMasked && code
+      ? 'Card code is partially masked — paste the full code to list it.'
+      : fields.codeMasked
+        ? 'Only masked code digits found — paste the full card code.'
+        : 'No card code found — paste the full gift card code.';
 
-  const redactedSummary = buildMaskedSummaryLine({
+  const maskedError = codeComplete
+    ? check.valid
+      ? null
+      : !last4
+        ? 'Gift card code must end in 4 digits (or provide last4).'
+        : !bin
+          ? 'Provide a known gift card brand or 6–8 digit prepaid prefix.'
+          : check.message
+    : codeError;
+
+  const valid = Boolean(codeComplete || !requireFullCode) && check.valid;
+
+  const maskedLine = buildMaskedSummaryLine({
     bin: bin.slice(0, 8),
     last4: last4.slice(0, 4),
     brand,
@@ -796,7 +935,11 @@ function finalizeGiftCardDraft(
 
   return {
     rowIndex,
-    rawLine: redactedSummary,
+    rawLine: fields.rawLine.trim(),
+    code,
+    codeMasked: fields.codeMasked && !codeComplete,
+    codeComplete,
+    maskedLine,
     last4: last4.slice(0, 4),
     bin: bin.slice(0, 8),
     brand,
@@ -816,7 +959,7 @@ function finalizeGiftCardDraft(
     hasFullAddress: false,
     hasIpAddress: false,
     hasUserAgent: false,
-    valid: check.valid,
+    valid,
     error: maskedError,
     explicitFields: {
       brand: hasExplicitBrand,
@@ -832,8 +975,12 @@ function parseLineWithHeaders(
   tokens: string[],
   headers: HeaderField[],
   rowIndex: number,
-  defaults: CardParseDefaults
+  defaults: CardParseDefaults,
+  rawLine: string
 ): ParsedCardDraft {
+  let code = '';
+  let codeMasked = false;
+  let codeRank = 0;
   let last4 = '';
   let bin = '';
   let brand = '';
@@ -854,20 +1001,28 @@ function parseLineWithHeaders(
   let explicitIssuer = false;
   let explicitCountry = false;
 
+  const applyCode = (val: string): void => {
+    const parsed = tryParseGiftCardCodeToken(val);
+    if (!parsed) return;
+    if (parsed.rank > codeRank) {
+      codeRank = parsed.rank;
+      if (parsed.code) code = parsed.code;
+      codeMasked = parsed.masked;
+      if (parsed.bin) bin = parsed.bin;
+    }
+    if (parsed.last4) last4 = parsed.last4;
+    if (parsed.bin) bin = parsed.bin;
+  };
+
   for (let i = 0; i < headers.length; i += 1) {
     const field = headers[i];
     const val = (tokens[i] ?? '').trim();
     if (!val || val === '-' || NOISE_WORDS.has(val.toUpperCase())) continue;
 
     switch (field) {
-      case 'code': {
-        const parsed = tryParseGiftCardCodeToken(val);
-        if (parsed) {
-          if (parsed.bin) bin = parsed.bin;
-          last4 = parsed.last4;
-        }
+      case 'code':
+        applyCode(val);
         break;
-      }
       case 'bin': {
         const digits = val.replace(/\D/g, '');
         if (digits.length >= 6) bin = digits.slice(0, 8);
@@ -911,8 +1066,8 @@ function parseLineWithHeaders(
         break;
       }
       case 'currency': {
-        const code = val.toUpperCase();
-        if (CURRENCY_CODES.has(code)) currency = code;
+        const codeVal = val.toUpperCase();
+        if (CURRENCY_CODES.has(codeVal)) currency = codeVal;
         break;
       }
       case 'issuer':
@@ -953,6 +1108,9 @@ function parseLineWithHeaders(
   }
 
   return finalizeGiftCardDraft(rowIndex, defaults, {
+    rawLine,
+    code,
+    codeMasked,
     last4,
     bin,
     brand,
@@ -980,8 +1138,11 @@ export function parseCardLine(
   rowIndex: number,
   defaults: CardParseDefaults
 ): ParsedCardDraft {
-  const tokens = splitTokens(rawLine);
+  const tokens = normalizeTokens(splitTokens(rawLine));
 
+  let code = '';
+  let codeMasked = false;
+  let codeRank = 0;
   let last4 = '';
   let bin = '';
   let brand = '';
@@ -1003,7 +1164,6 @@ export function parseCardLine(
   let explicitIssuer = false;
   let explicitCountry = false;
   let explicitPrice = false;
-  let codeMatched = false;
 
   const moneyTokens: { amount: string; numeric: number; currency: string }[] = [];
   let stateIndex = -1;
@@ -1013,13 +1173,27 @@ export function parseCardLine(
   );
   const hasAnyUsZip = tokens.some((t) => /^\d{5}(?:-\d{4})?$/.test(t.trim()));
 
+  /** Records a code candidate, keeping the strongest one found. */
+  const applyCode = (val: string): boolean => {
+    const parsed = tryParseGiftCardCodeToken(val);
+    if (!parsed) return false;
+    if (parsed.rank > codeRank) {
+      codeRank = parsed.rank;
+      if (parsed.code) code = parsed.code;
+      codeMasked = parsed.masked;
+    }
+    if (parsed.last4) last4 = parsed.last4;
+    if (parsed.bin) bin = parsed.bin;
+    return true;
+  };
+
   for (let idx = 0; idx < tokens.length; idx += 1) {
     const token = tokens[idx];
     if (!token || token === '-' || NOISE_WORDS.has(token.toUpperCase())) {
       continue;
     }
 
-    // 1. Key-value pairs (ignore secret keys like PIN/CVV/EXP/EMAIL/PHONE/ADDRESS/IP/UA)
+    // 1. Key-value pairs (secret keys like PIN/CVV/EXP/EMAIL/PHONE/ADDRESS/IP/UA are dropped)
     const kvMatch = token.match(
       /^(CODE|GIFTCODE|NUMBER|CARD|MASKED|BIN|PREFIX|LAST4|BRAND|MERCHANT|RETAILER|STORE|TYPE|FORMAT|VALUE|DENOM|DENOMINATION|BALANCE|FACEVALUE|LEVEL|CURRENCY|CURR|ISSUER|PROVIDER|BANK|COUNTRY|REGION|CITY|STATE|ZIP|POSTAL|PRICE|COST|REFUNDABLE|PIN|CVV|CVC|CVV2|CVC2|EXP|EXPIRY|EXPIRATION|EMAIL|PHONE|NAME|ADDRESS|ADDR|IP|UA|USER[-_\s]?AGENT)\s*[:=]\s*(.+)$/i
     );
@@ -1031,15 +1205,9 @@ export function parseCardLine(
         case 'GIFTCODE':
         case 'NUMBER':
         case 'CARD':
-        case 'MASKED': {
-          const parsed = tryParseGiftCardCodeToken(val);
-          if (parsed) {
-            if (parsed.bin) bin = parsed.bin;
-            last4 = parsed.last4;
-            codeMatched = true;
-          }
+        case 'MASKED':
+          applyCode(val);
           break;
-        }
         case 'BIN':
         case 'PREFIX': {
           const digits = val.replace(/\D/g, '');
@@ -1089,8 +1257,8 @@ export function parseCardLine(
         }
         case 'CURRENCY':
         case 'CURR': {
-          const code = val.toUpperCase();
-          if (CURRENCY_CODES.has(code)) currency = code;
+          const codeVal = val.toUpperCase();
+          if (CURRENCY_CODES.has(codeVal)) currency = codeVal;
           break;
         }
         case 'ISSUER':
@@ -1141,15 +1309,9 @@ export function parseCardLine(
       continue;
     }
 
-    // 2. Masked or unmasked gift card code / open-loop number (immediately masked to prefix + last4)
-    if (!codeMatched) {
-      const parsedCode = tryParseGiftCardCodeToken(token);
-      if (parsedCode) {
-        if (parsedCode.bin) bin = parsedCode.bin;
-        last4 = parsedCode.last4;
-        codeMatched = true;
-        continue;
-      }
+    // 2. Gift card code / open-loop number (full code retained, strongest candidate wins)
+    if (applyCode(token)) {
+      continue;
     }
 
     // 3. Drop expiry tokens & short numeric PIN/CVV tokens immediately
@@ -1278,6 +1440,9 @@ export function parseCardLine(
   }
 
   return finalizeGiftCardDraft(rowIndex, defaults, {
+    rawLine,
+    code,
+    codeMasked,
     last4,
     bin,
     brand,
@@ -1301,8 +1466,12 @@ export function parseCardLine(
 }
 
 export function revalidateParsedCardDraft(
-  draft: ParsedCardDraft
+  draft: ParsedCardDraft,
+  requireFullCode = true
 ): ParsedCardDraft {
+  const code = draft.code.slice(0, CODE_MAX_LEN);
+  const codeComplete = isCodeComplete(code);
+
   const check = validateNewCardListingInput({
     last4: draft.last4,
     bin: draft.bin,
@@ -1315,10 +1484,24 @@ export function revalidateParsedCardDraft(
     baseName: draft.baseName,
     pricePerCard: draft.pricePerCard,
   });
+
+  const codeError = codeComplete
+    ? null
+    : draft.codeMasked && code
+      ? 'Card code is partially masked — paste the full code to list it.'
+      : draft.codeMasked
+        ? 'Only masked code digits found — paste the full card code.'
+        : 'No card code found — paste the full gift card code.';
+
+  const valid = Boolean(codeComplete || !requireFullCode) && check.valid;
+
   return {
     ...draft,
-    valid: check.valid,
-    error: check.valid ? null : check.message,
+    code,
+    codeComplete,
+    codeMasked: draft.codeMasked && !codeComplete,
+    valid,
+    error: codeComplete ? (check.valid ? null : check.message) : codeError,
   };
 }
 
@@ -1337,7 +1520,13 @@ export function parseBulkCardsInput(
   const headerMapping = tryDetectHeaderMapping(firstTokens);
   if (headerMapping) {
     return lines.slice(1).map((line, idx) =>
-      parseLineWithHeaders(splitTokens(line), headerMapping, idx + 1, defaults)
+      parseLineWithHeaders(
+        normalizeTokens(splitTokens(line)),
+        headerMapping,
+        idx + 1,
+        defaults,
+        line
+      )
     );
   }
 

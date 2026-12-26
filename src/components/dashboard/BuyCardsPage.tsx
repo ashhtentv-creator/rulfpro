@@ -590,11 +590,6 @@ export function BuyCardsPage({
                           />
                         </td>
 
-                        {columnVisibility.number && (
-                          <td className="py-3 pr-4 font-mono font-medium text-blue-600 dark:text-blue-400">
-                            •••• {card.last4}
-                          </td>
-                        )}
                         {columnVisibility.bin && (
                           <td className="py-3 pr-4 font-mono tabular-nums text-zinc-800 dark:text-zinc-200">
                             {card.bin}
